@@ -1,0 +1,26 @@
+# Build outputs & caches
+/build/
+/dist/
+/app/native/build/
+*.bar
+*.log
+
+# Prebuilt Chromium 120 engine binaries (extracted from Berry Browser build 114;
+# see README.md for setup instructions or download prebuilt .bar from Releases)
+/app/native/engine/
+
+# Python / OS / editor junk
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+
+# Local ad-hoc device diagnostic scripts
+/tools/check_engine.py
+/tools/font_log.py
+/tools/font_names.py
+/tools/launch_and_check.py
+/tools/launch_q20.py
+/tools/list_fonts.py
+/tools/scan_site_fonts.py
+/tools/why_gray.py

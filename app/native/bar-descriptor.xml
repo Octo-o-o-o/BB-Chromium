@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<qnx xmlns="http://www.qnx.com/schemas/application/1.0">
+    <id>com.octoooo.bb10browser</id>
+    <name>BB-Chromium</name>
+    <versionNumber>2.0.0</versionNumber>
+    <buildId>6</buildId>
+    <description>BB-Chromium by OctoLab (octoooo.com): a lightweight Chromium 120 browser for BlackBerry 10.</description>
+    <author>OctoLab (octoooo.com)</author>
+    <authorId>gYAOctooooBB10Brwsr20261202</authorId>
+    <icon><image>assets/icon.png</image></icon>
+    <initialWindow>
+        <autoOrients>false</autoOrients>
+        <systemChrome>none</systemChrome>
+    </initialWindow>
+    <configuration name="Device-Debug">
+        <platformArchitecture>armle-v7</platformArchitecture>
+        <asset path="build/cmake/arm/o.le-v7-g/bb10browser" entry="true" type="Qnx/Elf">bb10browser</asset>
+        <asset path="build/lib/libjianlanembed.so" type="Qnx/Elf">lib/libjianlanembed.so</asset>
+        <asset path="engine/content_shell.exe" type="Qnx/Elf">engine/content_shell.exe</asset>
+        <asset path="engine/libstdc++.so.6" type="Qnx/Elf">engine/libstdc++.so.6</asset>
+        <asset path="engine/libgcc_s.so.1" type="Qnx/Elf">engine/libgcc_s.so.1</asset>
+        <asset path="engine/libm.so.2" type="Qnx/Elf">engine/libm.so.2</asset>
+        <asset path="engine/libasound.so.2" type="Qnx/Elf">engine/libasound.so.2</asset>
+    </configuration>
+    <asset path="engine/content_shell.pak">engine/content_shell.pak</asset>
+    <asset path="engine/shell_resources.pak">engine/shell_resources.pak</asset>
+    <asset path="engine/ui_resources_100_percent.pak">engine/ui_resources_100_percent.pak</asset>
+    <asset path="engine/icudtl.dat">engine/icudtl.dat</asset>
+    <asset path="engine/snapshot_blob.bin">engine/snapshot_blob.bin</asset>
+    <asset path="engine/root_store.certs">engine/root_store.certs</asset>
+    <asset path="assets">assets</asset>
+    <invoke-target id="com.octoooo.bb10browser.open">
+        <invoke-target-type>application</invoke-target-type>
+        <invoke-target-name>BB-Chromium</invoke-target-name>
+        <filter>
+            <action>bb.action.OPEN</action>
+            <action>bb.action.VIEW</action>
+            <mime-type>*</mime-type>
+            <property var="uris" value="http://,https://"/>
+        </filter>
+    </invoke-target>
+    <permission system="true">run_native</permission>
+    <permission>access_internet</permission>
+    <permission>access_shared</permission>
+    <permission>run_when_backgrounded</permission>
+    <env var="LD_LIBRARY_PATH" value="app/native/lib:/usr/lib/qt4/lib"/>
+</qnx>
