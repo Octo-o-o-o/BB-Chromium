@@ -1,8 +1,12 @@
 # BB-Chromium (`com.octoooo.bb10browser`)
 
-BlackBerry 10 上的极简 **Chromium 120** 浏览器，采用 Via 风格极简界面，面向 BlackBerry Classic (Q20) / Q10 / Z 系列深度适配物理键盘、光学触控板、标准多媒体解码与下载管理。
+BlackBerry 10 上的极简 **Chromium 120** 浏览器，采用 Via 风格极简界面，面向 BlackBerry Classic (Q20) / Q10 / Z 系列深度适配物理键盘、光学触控板、标准多媒体解码与下载管理。由 **[OctoLab（千手实验室）](https://octoooo.com)** 开源维护。
 
-> **免编译安装**：可直接前往本仓库 [GitHub Releases](https://github.com/Octo-o-o-o/BB-Chromium/releases) 下载最新打包好的 `bb10-browser.bar`（包名 `com.octoooo.bb10browser`），通过 Sachesi、Darcy's BlackBerry Tools 或 `blackberry-deploy` 安装到 BB10 设备。
+- **免编译下载**：
+  - **GitHub Releases**：[Octo-o-o-o/BB-Chromium/releases](https://github.com/Octo-o-o-o/BB-Chromium/releases)
+  - **国内高速镜像（Cloudflare R2）**：[bb10-browser.bar (v2.0.0.6)](https://bb10-downloads.octoooo.com/bbtools/bb10-browser.bar)（校验值见 [bbtools.octoooo.com/downloads/SHA256SUMS.txt](https://bbtools.octoooo.com/downloads/SHA256SUMS.txt)）
+  - **安装方式**：可通过 Sachesi、Darcy's BlackBerry Tools、`blackberry-deploy` 直接安装，或放入已安装 **[OctoBBTools](https://github.com/Octo-o-o-o/OctoBBTools)** 手机的 `downloads` 目录由工具箱校验 SHA-256 后离线一键安装。
+- **许可协议**：[PolyForm Noncommercial License 1.0.0](LICENSE)（个人与非商业用途永久免费，商业用途须另行付费授权）
 
 ## 架构概览
 
@@ -84,7 +88,16 @@ python tools\install_phones.py
 python tools\install_phones.py --ip 169.254.0.1
 ```
 
+## 许可协议与支持
+
+本仓库原创代码、构建脚本、测试与文档采用 **[PolyForm Noncommercial License 1.0.0](LICENSE)（个人非商业免费 + 商业付费双轨授权）**：
+
+- **个人与非商业用途完全免费**：个人自用、学习研究、爱好者之间免费交流修改，以及教育、学术、公益等非商业用途均免费开放。
+- **商业用途须事先付费授权**：未经 OctoLab 事先书面付费授权，严禁用于任何商业或营利目的（包括但不限于付费代装/代调试、预装或捆绑出售二手黑莓设备、付费分发等）。如需商业授权，请联系 `octoooo@octoooo.com`。
+- 第三方 Chromium 120 / Berry Browser 内核二进制组件仍遵循各自上游开源许可条款。
+
 ## 致谢
 
 - 感谢 **Berry Browser (sw7ft)** 团队将 Chromium 120 (`content_shell`) 移植到 BlackBerry 10 / QNX ARMv7 平台
 - 感谢 [`xiazy/blackberry10-toolchain`](https://github.com/xiazy/blackberry10-toolchain) 提供容器化 BB10 NDK 交叉编译工具链
+- 配合 **[OctoBBTools（bbtools.octoooo.com）](https://bbtools.octoooo.com)** 使用，可一站式管理天气、地图、语音输入、Hub 邮箱、系统字体、通话录音、VoLTE 与 BB-Chromium 浏览器
