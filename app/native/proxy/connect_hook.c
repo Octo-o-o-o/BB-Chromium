@@ -185,7 +185,7 @@ int connect(int fd, const struct sockaddr *addr, socklen_t len) {
     unsigned char ip[16];
     int ip_len = 0;
     int decision;
-    char rules[65536];
+    char *rules;
     FILE *rules_file;
     int type = 0;
     socklen_t type_len = sizeof(type);
@@ -212,11 +212,13 @@ int connect(int fd, const struct sockaddr *addr, socklen_t len) {
     mode = getenv("BB10_PROXY_MODE");
     if (!mode || !mode[0])
         mode = "global";
-    rules[0] = 0;
-    if (getenv("BB10_PROXY_RULES")) {
+    rules = (char *)malloc(1024 * 1024);
+    if (rules)
+        rules[0] = 0;
+    if (rules && getenv("BB10_PROXY_RULES")) {
         rules_file = fopen(getenv("BB10_PROXY_RULES"), "rb");
         if (rules_file) {
-            int got = (int)fread(rules, 1, sizeof(rules) - 1, rules_file);
+            int got = (int)fread(rules, 1, 1024 * 1024 - 1, rules_file);
             fclose(rules_file);
             if (got < 0)
                 got = 0;
@@ -224,7 +226,7 @@ int connect(int fd, const struct sockaddr *addr, socklen_t len) {
         }
     }
     {
-        const char *scan = rules;
+        const char *scan = rules ? rules : "";
         while (*scan) {
             const char *eol = strchr(scan, '\n');
             int length;
@@ -248,7 +250,8 @@ int connect(int fd, const struct sockaddr *addr, socklen_t len) {
             scan = eol + 1;
         }
     }
-    decision = rule_decide(mode, host, ip_len ? ip : 0, ip_len, rules);
+    decision = rule_decide(mode, host, ip_len ? ip : 0, ip_len, rules ? rules : "");
+    free(rules);
     if (decision == 0)
         return real_connect(fd, addr, len);
     if (decision == 2) {

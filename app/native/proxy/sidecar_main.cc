@@ -1,7 +1,11 @@
+#include "anytls.h"
 #include "crypto.h"
 #include "netcheck.h"
 #include "shadowsocks.h"
 #include "socks5.h"
+#include "tls13.h"
+
+#include <netinet/tcp.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -432,6 +436,465 @@ void pump(std::vector<Conn>* conns, int listenFd) {
         acceptClient(listenFd, conns);
 }
 
+int anyRange(int lo, int hi, void* ctx) {
+    (void)ctx;
+    if (hi <= lo)
+        return lo;
+    unsigned char buf[2];
+    if (!fillRandom(buf, 2))
+        return lo;
+    unsigned int span = static_cast<unsigned int>(hi - lo) + 1;
+    return lo + static_cast<int>(((buf[0] << 8) | buf[1]) % span);
+}
+
+struct AnyStream {
+    int client;
+    unsigned int id;
+    int phase;
+    SocksReader socks;
+    std::string toClient;
+    std::string pending;
+    bool replied;
+    bool sentFin;
+    bool gotFin;
+    time_t touched;
+    AnyStream() : client(-1), id(0), phase(0), replied(false), sentFin(false), gotFin(false), touched(0) {}
+};
+
+struct AnySession {
+    int fd;
+    int phase;
+    TlsClient tls;
+    PaddingScheme padding;
+    std::string tcpOut;
+    std::string plain;
+    unsigned int nextId;
+    int pkt;
+    bool authed;
+    int serverVersion;
+    time_t touched;
+    std::vector<AnyStream> streams;
+    AnySession() : fd(-1), phase(0), nextId(1), pkt(0), authed(false), serverVersion(0), touched(0) {}
+};
+
+AnySession g_any;
+PaddingScheme g_nextPad;
+
+void drainTls() {
+    if (!g_any.tls.outgoing.empty()) {
+        g_any.tcpOut.append(g_any.tls.outgoing);
+        g_any.tls.outgoing.clear();
+    }
+    if (!g_any.tls.appIn.empty()) {
+        g_any.plain.append(g_any.tls.appIn);
+        g_any.tls.appIn.clear();
+    }
+}
+
+void failSession() {
+    if (g_any.fd >= 0)
+        close(g_any.fd);
+    g_any.fd = -1;
+    g_any.phase = 0;
+    g_any.authed = false;
+    g_any.tcpOut.clear();
+    g_any.plain.clear();
+    g_any.tls = TlsClient();
+    for (size_t i = 0; i < g_any.streams.size(); ++i) {
+        AnyStream& stream = g_any.streams[i];
+        if (!stream.replied)
+            socksFailReply(&stream.toClient, 5);
+        stream.phase = 4;
+        stream.gotFin = true;
+    }
+}
+
+bool writeChunks(const std::string& payload) {
+    if (!g_any.authed || g_any.tls.dead)
+        return false;
+    g_any.pkt += 1;
+    std::vector<std::string> writes;
+    anytlsChunk(g_any.padding, g_any.pkt, payload, anyRange, 0, &writes);
+    for (size_t i = 0; i < writes.size(); ++i) {
+        if (!g_any.tls.writeApp(reinterpret_cast<const unsigned char*>(writes[i].data()),
+                                static_cast<int>(writes[i].size())))
+            return false;
+    }
+    drainTls();
+    return true;
+}
+
+bool sendFrame(unsigned char cmd, unsigned int id, const std::string& data) {
+    std::string frame;
+    if (!anytlsFrame(cmd, id, data, &frame))
+        return false;
+    return writeChunks(frame);
+}
+
+AnyStream* findStream(unsigned int id) {
+    for (size_t i = 0; i < g_any.streams.size(); ++i) {
+        if (g_any.streams[i].id == id && g_any.streams[i].phase != 4)
+            return &g_any.streams[i];
+    }
+    return 0;
+}
+
+void openStream(AnyStream* stream) {
+    if (stream->replied)
+        return;
+    socksSuccessReply(&stream->toClient);
+    stream->replied = true;
+    stream->phase = 3;
+    if (!stream->pending.empty()) {
+        std::string payload;
+        if (anytlsFrame(kAnyPsh, stream->id, stream->pending, &payload))
+            writeChunks(payload);
+        stream->pending.clear();
+    }
+}
+
+bool startAnySession() {
+    if (g_targets.empty())
+        return false;
+    const Endpoint& ep = g_targets[0];
+    int fd = socket(ep.addr.ss_family, SOCK_STREAM, 0);
+    if (fd < 0)
+        return false;
+    setNonblock(fd);
+    int one = 1;
+    setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    int rc = connect(fd, reinterpret_cast<const sockaddr*>(&ep.addr), ep.len);
+    if (rc != 0 && errno != EINPROGRESS) {
+        close(fd);
+        return false;
+    }
+    g_any.fd = fd;
+    g_any.phase = 1;
+    g_any.touched = time(0);
+    g_any.tls = TlsClient();
+    g_any.authed = false;
+    g_any.pkt = 0;
+    g_any.serverVersion = 0;
+    g_any.tcpOut.clear();
+    g_any.plain.clear();
+    if (!(g_nextPad.stop > 0 ? (g_any.padding = g_nextPad, true) : paddingDefault(&g_any.padding))) {
+        close(fd);
+        g_any.fd = -1;
+        g_any.phase = 0;
+        return false;
+    }
+    return true;
+}
+
+bool beginTls() {
+    unsigned char secret[96];
+    if (!fillRandom(secret, 96))
+        return false;
+    std::string sni = g_node.sni;
+    if (sni.empty()) {
+        bool numeric = true;
+        for (size_t i = 0; i < g_node.server.size(); ++i) {
+            char c = g_node.server[i];
+            if (!((c >= '0' && c <= '9') || c == '.' || c == ':'))
+                numeric = false;
+        }
+        if (!numeric)
+            sni = g_node.server;
+    }
+    if (!g_any.tls.start(sni, g_node.alpn, secret))
+        return false;
+    drainTls();
+    g_any.phase = 2;
+    return true;
+}
+
+bool sendAuth() {
+    std::string auth;
+    if (!anytlsAuth(g_node.password, anytlsInitialPadding(g_any.padding), &auth))
+        return false;
+    if (!g_any.tls.writeApp(reinterpret_cast<const unsigned char*>(auth.data()), static_cast<int>(auth.size())))
+        return false;
+    drainTls();
+    g_any.authed = true;
+    g_any.pkt = 0;
+    g_any.touched = time(0);
+    return true;
+}
+
+bool queueOpen(AnyStream* stream) {
+    std::string addr;
+    if (!ssEncodeAddress(stream->socks.atyp, stream->socks.host, stream->socks.port, &addr))
+        return false;
+    std::string payload;
+    if (g_any.pkt == 0) {
+        std::string settings;
+        if (!anytlsSettings(g_any.padding, &settings))
+            return false;
+        payload.append(settings);
+    }
+    std::string syn;
+    std::string psh;
+    if (!anytlsFrame(kAnySyn, stream->id, std::string(), &syn) || !anytlsFrame(kAnyPsh, stream->id, addr, &psh))
+        return false;
+    payload.append(syn);
+    payload.append(psh);
+    if (!writeChunks(payload))
+        return false;
+    stream->phase = 2;
+    if (g_any.serverVersion > 0 && g_any.serverVersion < 2)
+        openStream(stream);
+    return true;
+}
+
+void openWaitingStreams() {
+    for (size_t i = 0; i < g_any.streams.size(); ++i) {
+        if (g_any.streams[i].phase == 2)
+            openStream(&g_any.streams[i]);
+    }
+}
+
+void handleFrames() {
+    while (true) {
+        AnyFrame frame;
+        int used = anytlsReadFrame(g_any.plain, &frame);
+        if (used <= 0)
+            break;
+        g_any.plain.erase(0, used);
+        if (frame.cmd == kAnyWaste)
+            continue;
+        if (frame.cmd == kAnyServerSettings) {
+            int version = anytlsSettingValue(frame.data, "v");
+            if (version > 0)
+                g_any.serverVersion = version;
+            if (g_any.serverVersion > 0 && g_any.serverVersion < 2)
+                openWaitingStreams();
+            continue;
+        }
+        if (frame.cmd == kAnyUpdatePadding) {
+            PaddingScheme updated;
+            if (paddingParse(frame.data, &updated))
+                g_nextPad = updated;
+            continue;
+        }
+        if (frame.cmd == kAnyHeartRequest) {
+            sendFrame(kAnyHeartResponse, 0, std::string());
+            continue;
+        }
+        if (frame.cmd == kAnyAlert) {
+            failSession();
+            return;
+        }
+        AnyStream* stream = findStream(frame.streamId);
+        if (!stream)
+            continue;
+        if (frame.cmd == kAnySynAck) {
+            if (!frame.data.empty()) {
+                if (!stream->replied)
+                    socksFailReply(&stream->toClient, 5);
+                stream->replied = true;
+                stream->phase = 4;
+            } else {
+                openStream(stream);
+            }
+        } else if (frame.cmd == kAnyPsh) {
+            if (stream->phase == 2)
+                openStream(stream);
+            if (stream->toClient.size() + frame.data.size() > 256 * 1024)
+                stream->phase = 4;
+            else
+                stream->toClient.append(frame.data);
+        } else if (frame.cmd == kAnyFin) {
+            stream->gotFin = true;
+            if (stream->phase == 2)
+                openStream(stream);
+        }
+    }
+}
+
+void anytlsLoop(int listenFd) {
+    std::vector<pollfd> fds;
+    while (true) {
+        fds.clear();
+        pollfd listenPoll;
+        listenPoll.fd = listenFd;
+        listenPoll.events = POLLIN;
+        listenPoll.revents = 0;
+        fds.push_back(listenPoll);
+        if (g_any.fd >= 0) {
+            pollfd remote;
+            remote.fd = g_any.fd;
+            remote.events = POLLIN;
+            if (!g_any.tcpOut.empty() || g_any.phase == 1)
+                remote.events = static_cast<short>(remote.events | POLLOUT);
+            remote.revents = 0;
+            fds.push_back(remote);
+        }
+        for (size_t i = 0; i < g_any.streams.size(); ++i) {
+            pollfd client;
+            client.fd = g_any.streams[i].client;
+            client.events = POLLIN;
+            if (!g_any.streams[i].toClient.empty())
+                client.events = static_cast<short>(client.events | POLLOUT);
+            client.revents = 0;
+            fds.push_back(client);
+        }
+        int rc = poll(&fds[0], static_cast<nfds_t>(fds.size()), 1000);
+        if (rc < 0 && errno != EINTR)
+            continue;
+        time_t now = time(0);
+        if (fds[0].revents & POLLIN) {
+            while (true) {
+                int fd = accept(listenFd, 0, 0);
+                if (fd < 0)
+                    break;
+                if (static_cast<int>(g_any.streams.size()) >= kMaxConn) {
+                    unsigned char deny[12] = {5, 0, 5, 5, 0, 1, 0, 0, 0, 0, 0, 0};
+                    send(fd, deny, sizeof(deny), 0);
+                    close(fd);
+                    continue;
+                }
+                setNonblock(fd);
+                AnyStream stream;
+                stream.client = fd;
+                stream.phase = 1;
+                stream.touched = now;
+                g_any.streams.push_back(stream);
+            }
+        }
+        int slot = 1;
+        if (g_any.fd >= 0) {
+            pollfd remote = fds[slot++];
+            if (g_any.phase == 1 && (remote.revents & POLLOUT)) {
+                int error = 0;
+                socklen_t len = sizeof(error);
+                getsockopt(g_any.fd, SOL_SOCKET, SO_ERROR, &error, &len);
+                if (error != 0 || !beginTls())
+                    failSession();
+            } else if (g_any.phase >= 2) {
+                if (remote.revents & (POLLERR | POLLHUP | POLLNVAL))
+                    failSession();
+                if (g_any.fd >= 0 && (remote.revents & POLLIN)) {
+                    char buf[8192];
+                    int n = static_cast<int>(recv(g_any.fd, buf, sizeof(buf), 0));
+                    if (n <= 0)
+                        failSession();
+                    else if (!g_any.tls.intake(reinterpret_cast<unsigned char*>(buf), n))
+                        failSession();
+                    else {
+                        drainTls();
+                        if (g_any.tls.ready && !g_any.authed && !sendAuth())
+                            failSession();
+                        handleFrames();
+                    }
+                }
+                if (g_any.fd >= 0 && (remote.revents & POLLOUT) && !g_any.tcpOut.empty()) {
+                    int n = static_cast<int>(send(g_any.fd, g_any.tcpOut.data(), g_any.tcpOut.size(), 0));
+                    if (n > 0)
+                        g_any.tcpOut.erase(0, n);
+                    else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK)
+                        failSession();
+                }
+            }
+        }
+        for (size_t i = 0; i < g_any.streams.size();) {
+            AnyStream& stream = g_any.streams[i];
+            pollfd client = fds[slot++];
+            bool drop = false;
+            if (now - stream.touched > 90)
+                drop = true;
+            if (client.revents & (POLLERR | POLLHUP | POLLNVAL))
+                drop = true;
+            if (!drop && (client.revents & POLLIN) && stream.phase != 4) {
+                char buf[4096];
+                int n = static_cast<int>(recv(stream.client, buf, sizeof(buf), 0));
+                if (n <= 0) {
+                    if (stream.phase == 3 && !stream.sentFin) {
+                        sendFrame(kAnyFin, stream.id, std::string());
+                        stream.sentFin = true;
+                    }
+                    stream.gotFin = true;
+                } else {
+                    stream.touched = now;
+                    if (stream.phase == 1) {
+                        if (!socksPush(&stream.socks, reinterpret_cast<unsigned char*>(buf), n))
+                            stream.phase = 4;
+                        if (!stream.socks.reply.empty()) {
+                            stream.toClient.append(stream.socks.reply);
+                            stream.socks.reply.clear();
+                        }
+                        if (stream.socks.phase == 2) {
+                            stream.socks.phase = 4;
+                            bool forbidden = false;
+                            if (stream.socks.atyp == 1 || stream.socks.atyp == 4) {
+                                int family = stream.socks.atyp == 1 ? 4 : 6;
+                                forbidden = rawAddressForbidden(family,
+                                    reinterpret_cast<const unsigned char*>(stream.socks.host.data()),
+                                    static_cast<int>(stream.socks.host.size()));
+                            } else {
+                                forbidden = hostForbidden(stream.socks.host);
+                            }
+                            if (forbidden) {
+                                socksFailReply(&stream.toClient, 2);
+                                stream.replied = true;
+                                stream.phase = 4;
+                            } else if (g_any.phase == 0 && !startAnySession()) {
+                                socksFailReply(&stream.toClient, 5);
+                                stream.replied = true;
+                                stream.phase = 4;
+                            } else if (g_any.authed) {
+                                stream.id = g_any.nextId++;
+                                if (!queueOpen(&stream))
+                                    stream.phase = 4;
+                            } else {
+                                stream.phase = 5;
+                            }
+                        }
+                    } else if (stream.phase == 2 || stream.phase == 5) {
+                        if (stream.pending.size() + static_cast<size_t>(n) > 65536)
+                            drop = true;
+                        else
+                            stream.pending.append(buf, n);
+                    } else if (stream.phase == 3) {
+                        std::string payload(buf, n);
+                        std::string frame;
+                        if (!anytlsFrame(kAnyPsh, stream.id, payload, &frame) || !writeChunks(frame))
+                            drop = true;
+                    }
+                }
+            }
+            if (!drop && (client.revents & POLLOUT) && !stream.toClient.empty()) {
+                int n = static_cast<int>(send(stream.client, stream.toClient.data(), stream.toClient.size(), 0));
+                if (n > 0) {
+                    stream.toClient.erase(0, n);
+                    stream.touched = now;
+                } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK) {
+                    drop = true;
+                }
+            }
+            if (stream.phase == 5 && g_any.authed) {
+                stream.id = g_any.nextId++;
+                if (!queueOpen(&stream))
+                    drop = true;
+            }
+            if (stream.gotFin && stream.toClient.empty())
+                drop = true;
+            if (stream.phase == 4 && stream.toClient.empty())
+                drop = true;
+            if (drop) {
+                if (stream.client >= 0)
+                    close(stream.client);
+                g_any.streams.erase(g_any.streams.begin() + static_cast<int>(i));
+                continue;
+            }
+            ++i;
+        }
+        if (g_any.phase == 1 && now - g_any.touched > 15)
+            failSession();
+        if (g_any.authed && g_any.serverVersion == 0 && now - g_any.touched > 3)
+            openWaitingStreams();
+    }
+}
+
 int selfTest() {
     unsigned char master[16];
     if (!deriveKey("password", 8, 16, master))
@@ -492,6 +955,8 @@ int main(int argc, char** argv) {
         die("本机端口 17890 被占用");
     fprintf(stdout, "READY\n");
     fflush(stdout);
+    if (g_node.type == "anytls")
+        anytlsLoop(fd);
     std::vector<Conn> conns;
     while (true)
         pump(&conns, fd);

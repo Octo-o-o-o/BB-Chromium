@@ -6,11 +6,15 @@
 #include <string>
 
 struct RuntimeNode {
+    std::string type;
     std::string server;
     std::string cipher;
     std::string password;
+    std::string sni;
+    std::string alpn;
     int port;
-    RuntimeNode() : port(0) {}
+    bool insecure;
+    RuntimeNode() : port(0), insecure(false) {}
 };
 
 struct PublicNode {

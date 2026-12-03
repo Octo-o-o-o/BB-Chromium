@@ -1,5 +1,7 @@
+#include "anytls.h"
 #include "crypto.h"
 #include "rules.h"
+#include "tls13.h"
 #include "netcheck.h"
 #include "shadowsocks.h"
 #include "socks5.h"
@@ -8,6 +10,11 @@
 #include <cstring>
 #include <iostream>
 #include <string>
+
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#endif
 
 namespace {
 
@@ -91,7 +98,7 @@ void testBlock() {
         expect(sub.nodes[1].cipher == "aes-256-gcm", "cipher canonical");
         expect(sub.nodes[2].name == "numeric" && sub.nodes[2].password == "123456", "numeric password");
         expect(sub.nodes[2].port == 8443 && sub.nodes[2].cipher == "aes-128-gcm", "quoted port");
-        expect(sub.nodes[3].name == "other" && sub.nodes[3].reason == "暂只支持 Shadowsocks", "vmess reason");
+        expect(sub.nodes[3].name == "other" && sub.nodes[3].reason == "暂不支持这种协议", "vmess reason");
     }
 }
 
@@ -226,6 +233,13 @@ void testCrypto() {
     expect(sameBytes(okm, 20, "9b6c18c432a7bf8f0e71c8eb88f4b30baa2ba243") == false, "okm is not the prk");
     expect(sameBytes(okm, 42, "085a01ea1b10f36933068b56efa5ad81a4f14b822f5b091568a9cdd4f155fda2c22e422478d305f3f896"),
            "hkdf a.4");
+    unsigned char dig[32];
+    expect(sha256(reinterpret_cast<const unsigned char*>("abc"), 3, dig), "sha256 runs");
+    expect(sameBytes(dig, 32, "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"), "sha256 abc");
+    std::string scalar = unhex("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a");
+    unsigned char pub[32];
+    expect(scalar.size() == 32 && x25519Base(pub, reinterpret_cast<const unsigned char*>(scalar.data())), "x25519 runs");
+    expect(sameBytes(pub, 32, "8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a"), "x25519 base");
 
     unsigned char zkey[16];
     unsigned char znonce[12];
@@ -334,6 +348,71 @@ void testWire() {
     expect(dumped.find("UNIQUEPASSWORD") == std::string::npos, "public dump has no password");
 }
 
+void testAnytls() {
+    PaddingScheme scheme;
+    expect(paddingDefault(&scheme), "default padding");
+    expect(scheme.md5hex == "75cff2ad89aadf5e257059ee571ebe11", "padding md5");
+    expect(anytlsInitialPadding(scheme) == 30, "padding0");
+    std::string auth;
+    expect(anytlsAuth("password", 30, &auth) && auth.size() == 64, "auth size");
+    expect(static_cast<unsigned char>(auth[32]) == 0 && static_cast<unsigned char>(auth[33]) == 30, "auth length");
+    PaddingScheme fixed;
+    expect(paddingParse("stop=2\n1=20-20", &fixed), "fixed scheme");
+    std::vector<std::string> writes;
+    anytlsChunk(fixed, 1, std::string(1, 'A'), 0, 0, &writes);
+    expect(writes.size() == 1 && writes[0].size() == 20 && writes[0][0] == 'A', "chunk pads");
+    expect(static_cast<unsigned char>(writes[0][1]) == kAnyWaste, "chunk waste");
+    const char* text =
+        "proxies:\n"
+        "  - {name: hk, type: anytls, server: example.com, port: 443, password: secret, sni: cdn.example, "
+        "skip-cert-verify: true, alpn: [h2]}\n"
+        "  - {name: locked, type: anytls, server: example.com, port: 443, password: secret}\n"
+        "proxy-groups:\n"
+        "  - name: Proxies\n"
+        "    type: select\n"
+        "    proxies:\n"
+        "      - hk\n"
+        "      - locked\n"
+        "  - name: Direct\n"
+        "    type: select\n"
+        "    proxies:\n"
+        "      - DIRECT\n"
+        "      - Proxies\n"
+        "rules:\n"
+        "  - DOMAIN-SUFFIX,ping0.cc,Direct\n"
+        "  - MATCH,Proxies\n";
+    Subscription sub;
+    YamlError error;
+    expect(interpretSubscription(text, &sub, &error), "anytls yaml");
+    expect(sub.nodes.size() == 2 && sub.nodes[0].supported && sub.nodes[0].type == "anytls", "anytls selectable");
+    expect(sub.nodes[0].sni == "cdn.example" && sub.nodes[0].alpn == "h2" && sub.nodes[0].insecure, "anytls fields");
+    expect(!sub.nodes[1].supported && sub.nodes[1].reason == "暂不能核验证书", "verify required");
+    expect(sub.rules.size() >= 4 && sub.rules[0].find("GROUP ") == 0, "group preface");
+    std::string joined;
+    for (size_t i = 0; i < sub.rules.size(); ++i) {
+        joined.append(sub.rules[i]);
+        joined.push_back('\n');
+    }
+    expect(joined.find("secret") == std::string::npos, "rules hide password");
+    unsigned char ip[4] = {1, 1, 1, 1};
+    expect(rule_decide("rule", "www.ping0.cc", ip, 4, joined.c_str()) == 0, "direct group");
+    expect(rule_decide("rule", "example.com", ip, 4, joined.c_str()) == 1, "final proxies");
+    expect(rule_decide("direct", "example.com", ip, 4, joined.c_str()) == 0, "mode direct still wins");
+    const char* runtime =
+        "{\"listen\":\"127.0.0.1\",\"port\":17890,\"node\":{\"type\":\"anytls\",\"server\":\"example.com\","
+        "\"port\":443,\"password\":\"secret\",\"sni\":\"cdn.example\",\"alpn\":\"h2\",\"skipVerify\":true}}";
+    RuntimeNode node;
+    std::string runtimeError;
+    expect(parseRuntimeJson(runtime, &node, &runtimeError) && node.type == "anytls" && node.insecure &&
+               node.sni == "cdn.example" && node.alpn == "h2",
+           "anytls runtime");
+    expect(!parseRuntimeJson(
+               "{\"listen\":\"127.0.0.1\",\"port\":17890,\"node\":{\"type\":\"anytls\",\"server\":\"example.com\","
+               "\"port\":443,\"password\":\"secret\",\"skipVerify\":false}}",
+               &node, &runtimeError),
+           "reject verified anytls");
+}
+
 void testRules() {
     const char *body =
         "proxies:\n"
@@ -379,9 +458,90 @@ void testDuplicate() {
            "duplicate hides passwords");
 }
 
+int tlsProbe(const char* spec) {
+#ifndef _WIN32
+    (void)spec;
+    std::cerr << "FAIL tls probe is windows-only\n";
+    return 1;
+#else
+    const char* colon = std::strrchr(spec, ':');
+    if (!colon)
+        return 1;
+    std::string host(spec, colon - spec);
+    int port = std::atoi(colon + 1);
+    WSADATA data;
+    if (WSAStartup(MAKEWORD(2, 2), &data) != 0)
+        return 1;
+    SOCKET fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    sockaddr_in addr;
+    std::memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_port = htons(static_cast<unsigned short>(port));
+    inet_pton(AF_INET, host.c_str(), &addr.sin_addr);
+    if (connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        std::cerr << "FAIL tls connect\n";
+        return 1;
+    }
+    unsigned char secret[96];
+    for (int i = 0; i < 96; ++i)
+        secret[i] = static_cast<unsigned char>(i * 17 + 3);
+    TlsClient tls;
+    if (!tls.start("localhost", "", secret)) {
+        std::cerr << "FAIL tls start\n";
+        return 1;
+    }
+    std::string pending = "ping";
+    bool sent = false;
+    for (int spin = 0; spin < 40; ++spin) {
+        if (!tls.outgoing.empty()) {
+            int n = send(fd, tls.outgoing.data(), static_cast<int>(tls.outgoing.size()), 0);
+            if (n <= 0) {
+                std::cerr << "FAIL tls send\n";
+                return 1;
+            }
+            tls.outgoing.erase(0, n);
+            continue;
+        }
+        if (tls.ready && !sent) {
+            if (!tls.writeApp(reinterpret_cast<const unsigned char*>(pending.data()), static_cast<int>(pending.size()))) {
+                std::cerr << "FAIL tls app write\n";
+                return 1;
+            }
+            sent = true;
+            continue;
+        }
+        if (tls.appIn.size() >= pending.size())
+            break;
+        if (tls.dead) {
+            std::cerr << "FAIL tls dead\n";
+            return 1;
+        }
+        char buf[8192];
+        int n = recv(fd, buf, sizeof(buf), 0);
+        if (n <= 0) {
+            std::cerr << "FAIL tls recv\n";
+            return 1;
+        }
+        if (!tls.intake(reinterpret_cast<unsigned char*>(buf), n)) {
+            std::cerr << "FAIL tls intake\n";
+            return 1;
+        }
+    }
+    closesocket(fd);
+    if (tls.appIn.size() < pending.size() || tls.appIn.compare(0, pending.size(), pending) != 0) {
+        std::cerr << "FAIL tls echo\n";
+        return 1;
+    }
+    std::cout << "tls-ok\n";
+    return 0;
+#endif
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 2 && std::strncmp(argv[1], "--tls=", 6) == 0)
+        return tlsProbe(argv[1] + 6);
     testBlock();
     testFallbackGroup();
     testAnchorDoesNotLeak();
@@ -390,6 +550,7 @@ int main() {
     testCommentAndStarPassword();
     testCrypto();
     testWire();
+    testAnytls();
     testRules();
     testNoNodes();
     testDuplicate();

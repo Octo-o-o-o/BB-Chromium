@@ -292,18 +292,9 @@ bool parseRuntimeJson(const std::string& json, RuntimeNode* node, std::string* e
             *error = "节点地址无效";
         return false;
     }
-    if (!findString(body, "cipher", &node->cipher)) {
-        if (error)
-            *error = "暂不支持这种加密";
-        return false;
-    }
-    node->cipher = lower(node->cipher);
-    if (node->cipher != "aes-128-gcm" && node->cipher != "aes-256-gcm" &&
-        node->cipher != "chacha20-ietf-poly1305") {
-        if (error)
-            *error = "暂不支持这种加密";
-        return false;
-    }
+    if (!findString(body, "type", &node->type) || node->type.empty())
+        node->type = "ss";
+    node->type = lower(node->type);
     if (!findString(body, "password", &node->password) || node->password.empty()) {
         if (error)
             *error = "缺少密码";
@@ -316,6 +307,39 @@ bool parseRuntimeJson(const std::string& json, RuntimeNode* node, std::string* e
         return false;
     }
     node->port = nodePort;
+    if (node->type == "anytls") {
+        if (body.find("\"skipVerify\":true") == std::string::npos) {
+            if (error)
+                *error = "暂不能核验证书";
+            return false;
+        }
+        node->insecure = true;
+        findString(body, "sni", &node->sni);
+        findString(body, "alpn", &node->alpn);
+        if (node->sni.size() > 253 || node->alpn.size() > 32) {
+            if (error)
+                *error = "节点地址无效";
+            return false;
+        }
+        return true;
+    }
+    if (node->type != "ss") {
+        if (error)
+            *error = "暂不支持这种协议";
+        return false;
+    }
+    if (!findString(body, "cipher", &node->cipher)) {
+        if (error)
+            *error = "暂不支持这种加密";
+        return false;
+    }
+    node->cipher = lower(node->cipher);
+    if (node->cipher != "aes-128-gcm" && node->cipher != "aes-256-gcm" &&
+        node->cipher != "chacha20-ietf-poly1305") {
+        if (error)
+            *error = "暂不支持这种加密";
+        return false;
+    }
     return true;
 }
 

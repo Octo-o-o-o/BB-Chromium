@@ -76,6 +76,29 @@ bool field(const YamlValue& item, const char* key, std::string* out) {
     return true;
 }
 
+bool scalar(const YamlValue& item, const char* key, std::string* out) {
+    const YamlValue* value = item.find(key);
+    if (!value)
+        return false;
+    if (value->type == YamlValue::kString) {
+        *out = value->text;
+        return true;
+    }
+    if (value->type != YamlValue::kList)
+        return false;
+    out->clear();
+    for (size_t i = 0; i < value->list.size(); ++i) {
+        if (value->list[i].type != YamlValue::kString)
+            continue;
+        if (!out->empty())
+            *out = value->list[i].text;
+        else
+            *out = value->list[i].text;
+        return true;
+    }
+    return false;
+}
+
 bool buildNodes(const YamlValue& root, Subscription* out, YamlError* error) {
     const YamlValue* proxies = findAny(root, "proxies", "Proxy");
     if (!proxies || proxies->type != YamlValue::kList) {
@@ -127,6 +150,13 @@ bool buildNodes(const YamlValue& root, Subscription* out, YamlError* error) {
         field(item, "server", &node.server);
         field(item, "cipher", &node.cipher);
         field(item, "password", &node.password);
+        scalar(item, "sni", &node.sni);
+        scalar(item, "alpn", &node.alpn);
+        std::string skipVerify;
+        scalar(item, "skip-cert-verify", &skipVerify);
+        node.insecure = equalsFold(trimCopy(skipVerify), "true");
+        node.sni = trimCopy(node.sni);
+        node.alpn = trimCopy(node.alpn);
         std::string portText;
         field(item, "port", &portText);
         bool portOk = parsePort(portText, &node.port);
@@ -143,8 +173,17 @@ bool buildNodes(const YamlValue& root, Subscription* out, YamlError* error) {
                          (!trimCopy(network).empty() && !equalsFold(network, "tcp"));
         if (node.type.empty() || trimCopy(node.server).empty() || !portOk) {
             node.reason = "节点字段不完整";
+        } else if (equalsFold(node.type, "anytls")) {
+            if (node.password.empty())
+                node.reason = "缺少密码";
+            else if (!node.insecure)
+                node.reason = "暂不能核验证书";
+            else {
+                node.supported = true;
+                node.type = "anytls";
+            }
         } else if (!equalsFold(node.type, "ss")) {
-            node.reason = "暂只支持 Shadowsocks";
+            node.reason = "暂不支持这种协议";
         } else if (transport) {
             node.reason = "暂不支持插件";
         } else if (!equalsFold(node.cipher, "aes-128-gcm") &&
@@ -284,6 +323,66 @@ bool interpretParsed(const YamlValue& root, Subscription* out, YamlError* error)
     return buildNodes(root, out, error);
 }
 
+struct GroupHead {
+    std::string name;
+    std::string first;
+};
+
+std::string groupAction(const std::vector<GroupHead>& groups, const std::string& name, int depth) {
+    if (equalsFold(name, "DIRECT"))
+        return "DIRECT";
+    if (equalsFold(name, "REJECT") || equalsFold(name, "REJECT-DROP"))
+        return "REJECT";
+    if (depth > 8)
+        return "PROXY";
+    for (size_t i = 0; i < groups.size(); ++i) {
+        if (groups[i].name != name)
+            continue;
+        if (groups[i].first.empty())
+            return "PROXY";
+        return groupAction(groups, groups[i].first, depth + 1);
+    }
+    return "PROXY";
+}
+
+void appendGroups(const YamlValue& root, std::vector<std::string>* rules) {
+    if (!rules)
+        return;
+    const YamlValue* groups = findAny(root, "proxy-groups", "Proxy Group");
+    if (!groups || groups->type != YamlValue::kList)
+        return;
+    std::vector<GroupHead> heads;
+    for (size_t i = 0; i < groups->list.size() && heads.size() < 48; ++i) {
+        const YamlValue& group = groups->list[i];
+        if (group.type != YamlValue::kMap)
+            continue;
+        std::string name;
+        field(group, "name", &name);
+        name = trimCopy(name);
+        if (name.empty() || name.find('\n') != std::string::npos || name.find('\r') != std::string::npos)
+            continue;
+        GroupHead head;
+        head.name = name;
+        const YamlValue* members = group.find("proxies");
+        if (members && members->type == YamlValue::kList) {
+            for (size_t n = 0; n < members->list.size(); ++n) {
+                if (members->list[n].type != YamlValue::kString)
+                    continue;
+                head.first = trimCopy(members->list[n].text);
+                break;
+            }
+        }
+        heads.push_back(head);
+    }
+    if (heads.empty())
+        return;
+    std::vector<std::string> prefixed;
+    for (size_t i = 0; i < heads.size(); ++i)
+        prefixed.push_back("GROUP " + heads[i].name + " " + groupAction(heads, heads[i].name, 0));
+    prefixed.insert(prefixed.end(), rules->begin(), rules->end());
+    rules->swap(prefixed);
+}
+
 }  // namespace
 
 static std::string trimRule(const std::string& text) {
@@ -349,6 +448,7 @@ bool interpretSubscription(const std::string& body, Subscription* out, YamlError
         if (!interpretParsed(root, out, error))
             return false;
         collectRules(body, &out->rules);
+        appendGroups(root, &out->rules);
         return true;
     }
     if (primary.message.empty() && !hasProxies(root)) {
@@ -377,5 +477,6 @@ bool interpretSubscription(const std::string& body, Subscription* out, YamlError
     if (!interpretParsed(second, out, error))
         return false;
     collectRules(decoded, &out->rules);
+    appendGroups(second, &out->rules);
     return true;
 }

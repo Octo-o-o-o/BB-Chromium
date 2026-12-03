@@ -12,9 +12,9 @@ def main():
     if not VCVARS.is_file():
         sys.exit("missing %s" % VCVARS)
     BUILD.mkdir(parents=True, exist_ok=True)
-    sources = "test_proxy.cc yaml_subset.cc subscription.cc crypto.cc shadowsocks.cc socks5.cc netcheck.cc rules.c"
+    sources = "test_proxy.cc yaml_subset.cc subscription.cc crypto.cc shadowsocks.cc socks5.cc netcheck.cc rules.c tls13.cc anytls.cc"
     command = (
-        'call "%s" && cl /nologo /W4 /EHsc /std:c++14 /utf-8 /I. %s /Fo"%s\\\\" /Fe"%s\\test_proxy.exe"'
+        'call "%s" && cl /nologo /W4 /EHsc /std:c++14 /utf-8 /I. %s /Fo"%s\\\\" /Fe"%s\\test_proxy.exe" ws2_32.lib'
         % (VCVARS, sources, BUILD, BUILD)
     )
     subprocess.check_call(command, cwd=str(ROOT), shell=True)

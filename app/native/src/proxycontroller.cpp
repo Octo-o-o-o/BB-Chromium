@@ -286,9 +286,12 @@ void ProxyController::loadProfile() {
         node.server = item.value(QString::fromLatin1("server")).toString();
         node.cipher = item.value(QString::fromLatin1("cipher")).toString();
         node.password = item.value(QString::fromLatin1("password")).toString();
+        node.sni = item.value(QString::fromLatin1("sni")).toString();
+        node.alpn = item.value(QString::fromLatin1("alpn")).toString();
         node.reason = item.value(QString::fromLatin1("reason")).toString();
         node.port = item.value(QString::fromLatin1("port")).toInt();
         node.supported = item.value(QString::fromLatin1("supported")).toBool();
+        node.insecure = item.value(QString::fromLatin1("insecure")).toBool();
         if (!node.name.isEmpty())
             m_nodes.append(node);
     }
@@ -306,9 +309,12 @@ void ProxyController::saveProfile() const {
         item.insert(QString::fromLatin1("server"), node.server);
         item.insert(QString::fromLatin1("cipher"), node.cipher);
         item.insert(QString::fromLatin1("password"), node.password);
+        item.insert(QString::fromLatin1("sni"), node.sni);
+        item.insert(QString::fromLatin1("alpn"), node.alpn);
         item.insert(QString::fromLatin1("reason"), node.reason);
         item.insert(QString::fromLatin1("port"), node.port);
         item.insert(QString::fromLatin1("supported"), node.supported);
+        item.insert(QString::fromLatin1("insecure"), node.insecure);
         list.append(item);
     }
     QVariantMap root;
@@ -332,11 +338,17 @@ bool ProxyController::writeRuntime() const {
     if (index < 0)
         return false;
     const StoredProxy &node = m_nodes.at(index);
+    QString kind = node.type == QLatin1String("anytls") ? QString::fromLatin1("anytls") : QString::fromLatin1("ss");
     QString json = QString::fromLatin1("{\"listen\":\"127.0.0.1\",\"port\":17890,\"node\":{");
+    json += QString::fromLatin1("\"type\":\"") + kind + QString::fromLatin1("\",");
     json += QString::fromLatin1("\"server\":\"") + jsonEscape(node.server) + QString::fromLatin1("\",");
     json += QString::fromLatin1("\"port\":") + QString::number(node.port) + QString::fromLatin1(",");
     json += QString::fromLatin1("\"cipher\":\"") + jsonEscape(node.cipher) + QString::fromLatin1("\",");
-    json += QString::fromLatin1("\"password\":\"") + jsonEscape(node.password) + QString::fromLatin1("\"}}");
+    json += QString::fromLatin1("\"password\":\"") + jsonEscape(node.password) + QString::fromLatin1("\",");
+    json += QString::fromLatin1("\"sni\":\"") + jsonEscape(node.sni) + QString::fromLatin1("\",");
+    json += QString::fromLatin1("\"alpn\":\"") + jsonEscape(node.alpn) + QString::fromLatin1("\",");
+    json += QString::fromLatin1("\"skipVerify\":") + (node.insecure ? QString::fromLatin1("true") : QString::fromLatin1("false"));
+    json += QString::fromLatin1("}}");
     return atomicWrite(runtimePath(), json.toUtf8());
 }
 
@@ -428,9 +440,12 @@ void ProxyController::replyFinished() {
         node.server = QString::fromUtf8(src.server.c_str());
         node.cipher = QString::fromUtf8(src.cipher.c_str());
         node.password = QString::fromUtf8(src.password.c_str());
+        node.sni = QString::fromUtf8(src.sni.c_str());
+        node.alpn = QString::fromUtf8(src.alpn.c_str());
         node.reason = QString::fromUtf8(src.reason.c_str());
         node.port = src.port;
         node.supported = src.supported;
+        node.insecure = src.insecure;
         m_nodes.append(node);
     }
     {

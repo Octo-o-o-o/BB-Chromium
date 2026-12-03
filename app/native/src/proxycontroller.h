@@ -14,10 +14,13 @@ struct StoredProxy {
     QString server;
     QString cipher;
     QString password;
+    QString sni;
+    QString alpn;
     QString reason;
     int port;
     bool supported;
-    StoredProxy() : port(0), supported(false) {}
+    bool insecure;
+    StoredProxy() : port(0), supported(false), insecure(false) {}
 };
 
 class QNetworkAccessManager;

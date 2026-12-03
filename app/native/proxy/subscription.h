@@ -12,11 +12,14 @@ struct ProxyNode {
     std::string server;
     std::string cipher;
     std::string password;
+    std::string sni;
+    std::string alpn;
     std::string reason;
     int port;
     bool supported;
+    bool insecure;
 
-    ProxyNode() : port(0), supported(false) {}
+    ProxyNode() : port(0), supported(false), insecure(false) {}
 };
 
 struct Subscription {

@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "host.h"
+#include "keyboardinset.h"
 #include "proxycontroller.h"
 
 #include <bb/cascades/AbstractPane>
@@ -31,6 +32,7 @@ int main(int argc, char **argv) {
     QTextCodec::setCodecForLocale(QTextCodec::codecForName("UTF-8"));
     qmlRegisterType<QTimer>("bbchromium", 1, 0, "Timer");
     Host host(&app);
+    KeyboardInset keyboardInset(&app);
     Engine engine(host.invokeManager(), &app);
     ProxyController proxy(&engine, &app);
     bb::cascades::QmlDocument *document = bb::cascades::QmlDocument::create("asset:///main.qml").parent(&app);
@@ -39,6 +41,7 @@ int main(int argc, char **argv) {
         return 1;
     }
     document->documentContext()->setContextProperty("host", &host);
+    document->documentContext()->setContextProperty("keyboardInset", &keyboardInset);
     document->documentContext()->setContextProperty("engine", &engine);
     document->documentContext()->setContextProperty("proxy", &proxy);
     bb::cascades::AbstractPane *scene = document->createRootObject<bb::cascades::AbstractPane>();

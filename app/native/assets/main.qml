@@ -9,6 +9,15 @@ Page {
     resizeBehavior: PageResizeBehavior.None
 
     property real screenWidth: 720
+    // Passport only. softRow is 0 on Q10/Q20, so the overlap stays 0 and the
+    // bottom bar does not move. height is the measured cover; softRow is the
+    // one-row fallback while a chrome field is focused and no measurement arrived.
+    property bool keyboardFloor: editing || finding
+            || historyFilter.focused || proxyUrlField.focused || rulesField.focused
+    property int keyboardOverlap: keyboardInset.softRow <= 0 ? 0
+            : Math.round(Math.min(keyboardInset.limit,
+                keyboardInset.height > 0 ? keyboardInset.height
+                    : (keyboardFloor ? keyboardInset.softRow : 0)))
     property bool browsing: !engine.activeTabHome
     property bool editing: false
     property bool finding: false
@@ -33,7 +42,8 @@ Page {
                              || downloadSheet.opened || zoomSheet.opened
                              || clearSheet.opened || contextSheet.opened
                              || proxySheet.opened
-    property bool showSuggestions: editing && addressField.text.length > 0
+    property bool showSuggestions: editing && (keyboardInset.softRow > 0
+            ? addressFieldTop.text.length : addressField.text.length) > 0
     property bool pageCovered: sheetOpen || editing || dialogOpen || engine.nativeOverlayOpen
 
     // Day / Night palette (Via minimalist aesthetic)
@@ -136,19 +146,33 @@ Page {
         beginEditWith(root.browsing ? engine.url : "")
     }
 
+    function focusAddress() {
+        if (keyboardInset.softRow > 0)
+            addressFieldTop.requestFocus()
+        else
+            addressField.requestFocus()
+    }
+
+    function blurAddress() {
+        addressFieldTop.loseFocus()
+        addressField.loseFocus()
+    }
+
     function beginEditWith(seed) {
         clearFindUi()
         root.editing = true
-        addressField.text = seed || ""
-        addressField.requestFocus()
-        updateSuggestions(addressField.text)
+        var value = seed || ""
+        addressField.text = value
+        addressFieldTop.text = value
+        root.focusAddress()
+        updateSuggestions(value)
     }
 
     function endEdit() {
         root.dismissKeyTime = Date.now()
         root.editing = false
         suggestionModel.clear()
-        addressField.loseFocus()
+        root.blurAddress()
         syncPageInput()
     }
 
@@ -160,7 +184,7 @@ Page {
         clearFindUi()
         root.editing = false
         suggestionModel.clear()
-        addressField.loseFocus()
+        root.blurAddress()
         engine.open(result.url)
     }
 
@@ -171,6 +195,7 @@ Page {
         clearFindUi()
         root.editing = false
         suggestionModel.clear()
+        root.blurAddress()
         engine.open(url)
     }
 
@@ -182,6 +207,7 @@ Page {
         clearFindUi()
         root.editing = false
         suggestionModel.clear()
+        root.blurAddress()
         if (root.browsing)
             engine.newTab(result.url)
         else
@@ -496,6 +522,7 @@ Page {
         focusRetentionPolicyFlags: FocusRetentionPolicy.LoseToFocusable
         navigation.defaultHighlightEnabled: false
         navigation.focusPolicy: NavigationFocusPolicy.NotFocusable
+        bottomPadding: root.keyboardOverlap
         layout: StackLayout {}
 
         eventHandlers: [
@@ -691,6 +718,8 @@ Page {
                 attachedObjects: [
                     LayoutUpdateHandler {
                         onLayoutFrameChanged: {
+                            if (root.keyboardOverlap > 0)
+                                return
                             if (layoutFrame.width >= 200 && layoutFrame.height >= 200) {
                                 root.screenWidth = layoutFrame.width
                                 engine.setViewSize(layoutFrame.width, layoutFrame.height)
@@ -719,15 +748,17 @@ Page {
                     layout: StackLayout { orientation: LayoutOrientation.LeftToRight }
 
                     Button {
-                        visible: addressField.text.length > 0
+                        visible: (keyboardInset.softRow > 0 ? addressFieldTop.text.length
+                                : addressField.text.length) > 0
                         text: "清空"
                         minWidth: 0
                         rightMargin: 8
                         layoutProperties: StackLayoutProperties { spaceQuota: 1 }
                         onClicked: {
                             addressField.text = ""
+                            addressFieldTop.text = ""
                             suggestionModel.clear()
-                            addressField.requestFocus()
+                            root.focusAddress()
                         }
                     }
                     Button {
@@ -760,6 +791,56 @@ Page {
                         minWidth: 0
                         layoutProperties: StackLayoutProperties { spaceQuota: 1 }
                         onClicked: root.endEdit()
+                    }
+                }
+
+                // Passport's symbol row covers a field pinned to the bottom edge,
+                // including after @123 opens the taller pad. Keep the field up here.
+                Container {
+                    visible: root.editing && keyboardInset.softRow > 0
+                    horizontalAlignment: HorizontalAlignment.Fill
+                    leftPadding: 14
+                    rightPadding: 14
+                    bottomPadding: 12
+                    background: root.bgBar
+
+                    Container {
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        background: root.bgPill
+                        leftPadding: 14
+                        rightPadding: 8
+                        preferredHeight: 74
+                        minHeight: 74
+                        maxHeight: 74
+                        layout: DockLayout {}
+                        TextField {
+                            id: addressFieldTop
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            hintText: "搜索或输入网址"
+                            backgroundVisible: false
+                            clearButtonVisible: true
+                            inputMode: TextFieldInputMode.Default
+                            textStyle.color: root.fgMain
+                            verticalAlignment: VerticalAlignment.Center
+                            input {
+                                flags: TextInputFlag.AutoCapitalizationOff | TextInputFlag.AutoCorrectionOff
+                                       | TextInputFlag.AutoPeriodOff
+                                submitKey: SubmitKey.Go
+                                onSubmitted: root.go(addressFieldTop.text)
+                            }
+                            onTextChanging: {
+                                if (root.editing && keyboardInset.softRow > 0)
+                                    root.updateSuggestions(text)
+                            }
+                            keyListeners: [
+                                KeyListener {
+                                    onKeyPressed: {
+                                        if (event.key == 27 || event.key == 0xF01B)
+                                            root.endEdit()
+                                    }
+                                }
+                            ]
+                        }
                     }
                 }
 
@@ -796,6 +877,34 @@ Page {
                         if (row && row.url)
                             root.openExternal(row.url)
                     }
+                }
+            }
+
+            Container {
+                visible: proxy.enabled && !engine.pageFullscreen
+                horizontalAlignment: HorizontalAlignment.Left
+                verticalAlignment: VerticalAlignment.Top
+                topMargin: 8
+                leftMargin: 12
+                leftPadding: 12
+                rightPadding: 12
+                preferredHeight: 28
+                minHeight: 28
+                maxHeight: 28
+                background: proxy.mode == "global" ? Color.create("#2f6fed")
+                          : proxy.mode == "direct" ? Color.create("#e8eaed")
+                          : Color.create("#18864b")
+                layout: DockLayout {}
+                Label {
+                    text: proxy.mode == "global" ? "全局"
+                        : proxy.mode == "direct" ? "直连"
+                        : "规则"
+                    verticalAlignment: VerticalAlignment.Center
+                    horizontalAlignment: HorizontalAlignment.Center
+                    textStyle.fontSize: FontSize.XSmall
+                    textStyle.fontWeight: FontWeight.W500
+                    textStyle.color: proxy.mode == "direct" ? Color.create("#202124") : Color.create("#ffffff")
+                    textFormat: TextFormat.Plain
                 }
             }
         }
@@ -850,8 +959,9 @@ Page {
                     onClicked: root.handleBack()
                 }
 
-                // Address Pill
+                // Address Pill. Hidden on Passport while editing; that field is at the top.
                 Container {
+                    visible: !root.editing || keyboardInset.softRow <= 0
                     layoutProperties: StackLayoutProperties { spaceQuota: 1 }
                     background: root.bgPill
                     leftPadding: 14
@@ -886,7 +996,7 @@ Page {
 
                         TextField {
                             id: addressField
-                            visible: root.editing
+                            visible: root.editing && keyboardInset.softRow <= 0
                             hintText: "搜索或输入网址"
                             backgroundVisible: false
                             clearButtonVisible: true
@@ -1546,6 +1656,7 @@ Page {
                     dismissAction: ActionItem { title: "关闭"; onTriggered: proxySheet.close() }
                 }
                 ScrollView {
+                    bottomMargin: root.keyboardOverlap
                     scrollViewProperties.scrollMode: ScrollMode.Vertical
                 Container {
                     leftPadding: 24
@@ -1736,6 +1847,7 @@ Page {
                 Container {
                     horizontalAlignment: HorizontalAlignment.Fill
                     verticalAlignment: VerticalAlignment.Fill
+                    bottomPadding: root.keyboardOverlap
                     layout: StackLayout {}
 
                     Container {

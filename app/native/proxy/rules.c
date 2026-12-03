@@ -133,16 +133,72 @@ static int cidr_match(const unsigned char ip[4], const char *cidr) {
     return (left & mask) == (right & mask);
 }
 
-static int action_for(const char *policy) {
+struct GroupMap {
+    char name[96];
+    int action;
+};
+
+static int named_action(const char *policy) {
     if (equals_fold(policy, "DIRECT"))
         return 0;
     if (equals_fold(policy, "REJECT") || equals_fold(policy, "REJECT-DROP"))
         return 2;
+    if (equals_fold(policy, "PROXY"))
+        return 1;
+    return -1;
+}
+
+static int action_for(const char *policy, const struct GroupMap *groups, int count) {
+    int named = named_action(policy);
+    int i;
+    if (named >= 0)
+        return named;
+    for (i = 0; i < count; ++i) {
+        if (equals_fold(policy, groups[i].name))
+            return groups[i].action;
+    }
     return 1;
+}
+
+static void remember_group(const char *line, const char *stop, struct GroupMap *groups, int *count) {
+    const char *cursor;
+    const char *last;
+    char action[32];
+    int named;
+    int length;
+    if (*count >= 48)
+        return;
+    if ((int)(stop - line) < 6)
+        return;
+    if (!(line[0] == 'G' || line[0] == 'g') || !(line[1] == 'R' || line[1] == 'r') ||
+        !(line[2] == 'O' || line[2] == 'o') || !(line[3] == 'U' || line[3] == 'u') ||
+        !(line[4] == 'P' || line[4] == 'p') || line[5] != ' ')
+        return;
+    cursor = skip_space(line + 6);
+    last = stop;
+    while (last > cursor && last[-1] != ' ' && last[-1] != '\t')
+        --last;
+    if (last <= cursor || last >= stop)
+        return;
+    copy_token(skip_space(last), stop, action, (int)sizeof(action));
+    named = named_action(action);
+    if (named < 0)
+        return;
+    length = (int)(last - cursor);
+    while (length > 0 && (cursor[length - 1] == ' ' || cursor[length - 1] == '\t'))
+        --length;
+    if (length <= 0 || length >= (int)sizeof(groups[*count].name))
+        return;
+    memcpy(groups[*count].name, cursor, (size_t)length);
+    groups[*count].name[length] = 0;
+    groups[*count].action = named;
+    *count += 1;
 }
 
 int rule_decide(const char *mode, const char *host, const unsigned char *ip, int ip_len, const char *rules) {
     const char *cursor;
+    struct GroupMap groups[48];
+    int group_count = 0;
     if (mode && equals_fold(mode, "direct"))
         return 0;
     if (!mode || equals_fold(mode, "global") || !rules || !rules[0])
@@ -151,9 +207,25 @@ int rule_decide(const char *mode, const char *host, const unsigned char *ip, int
     while (*cursor) {
         const char *end = strchr(cursor, '\n');
         const char *line = skip_space(cursor);
+        const char *stop;
+        if (!end)
+            end = cursor + strlen(cursor);
+        stop = end;
+        while (stop > line && (stop[-1] == '\r' || stop[-1] == ' ' || stop[-1] == '\t'))
+            --stop;
+        if (line < stop && line[0] != '#')
+            remember_group(line, stop, groups, &group_count);
+        if (*end == 0)
+            break;
+        cursor = end + 1;
+    }
+    cursor = rules;
+    while (*cursor) {
+        const char *end = strchr(cursor, '\n');
+        const char *line = skip_space(cursor);
         char type[32];
         char value[256];
-        char policy[64];
+        char policy[128];
         const char *comma1;
         const char *comma2;
         const char *stop;
@@ -175,7 +247,7 @@ int rule_decide(const char *mode, const char *host, const unsigned char *ip, int
                 if (equals_fold(type, "MATCH")) {
                     const char *extra = memchr(comma1 + 1, ',', (size_t)(stop - (comma1 + 1)));
                     copy_token(skip_space(comma1 + 1), extra ? extra : stop, policy, (int)sizeof(policy));
-                    return action_for(policy);
+                    return action_for(policy, groups, group_count);
                 }
                 comma2 = memchr(comma1 + 1, ',', (size_t)(stop - (comma1 + 1)));
                 if (comma2) {
@@ -192,7 +264,7 @@ int rule_decide(const char *mode, const char *host, const unsigned char *ip, int
                     else if (equals_fold(type, "IP-CIDR") && ip && ip_len == 4)
                         matched = cidr_match(ip, value);
                     if (matched)
-                        return action_for(policy);
+                        return action_for(policy, groups, group_count);
                 }
             }
             }
