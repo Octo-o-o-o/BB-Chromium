@@ -600,6 +600,7 @@ void removeDirRecursively(const QString &dirPath) {
 
 Engine::Engine(bb::system::InvokeManager *invokeManager, QObject *parent)
     : QObject(parent),
+      m_proxyHook(0),
       m_devtools(new DevTools(this)),
       m_downloadTools(new DevTools(this)),
       m_process(0),
@@ -1327,6 +1328,37 @@ void Engine::ensureStarted() {
     launch();
 }
 
+void Engine::setProxyLaunchHook(ProxyLaunchHook *hook) {
+    m_proxyHook = hook;
+}
+
+bool Engine::processRunning() const {
+    return m_process && m_process->state() != QProcess::NotRunning;
+}
+
+void Engine::relaunchForNetwork() {
+    if (!processRunning())
+        return;
+    if (!m_url.isEmpty() && !activeTabHome())
+        m_wanted = m_url;
+    stopProcess();
+    setState("idle");
+    launch();
+}
+
+void Engine::proxyBecameReady() {
+    if (processRunning())
+        relaunchForNetwork();
+    else if (!m_wanted.isEmpty())
+        launch();
+}
+
+void Engine::continueDeferredLaunch() {
+    if (processRunning() || m_wanted.isEmpty())
+        return;
+    launch();
+}
+
 void Engine::launch() {
     const QString dir = engineDir();
     if (!QFile::exists(dir + "/content_shell.exe")) {
@@ -1335,6 +1367,13 @@ void Engine::launch() {
         emit note(QString::fromUtf8("安装包里没有 Chrome 内核"));
         return;
     }
+    QStringList proxyArgs;
+    if (m_proxyHook) {
+        QString proxyError;
+        if (!m_proxyHook->acquire(&proxyArgs, &proxyError))
+            return;
+    }
+    const bool useProxy = m_proxyHook && m_proxyHook->proxyActive();
     bb::cascades::Window *window = bb::cascades::Application::instance()->mainWindow();
     const QString group = window ? window->groupId() : QString();
     if (group.isEmpty()) {
@@ -1374,7 +1413,15 @@ void Engine::launch() {
     if (!env.value("LD_LIBRARY_PATH").isEmpty())
         libraryPath += ":" + env.value("LD_LIBRARY_PATH");
     env.insert("LD_LIBRARY_PATH", libraryPath);
-    env.insert("LD_PRELOAD", QCoreApplication::applicationDirPath() + "/lib/libjianlanembed.so");
+    QString preload = QCoreApplication::applicationDirPath() + "/lib/libjianlanembed.so";
+    if (useProxy)
+        preload += ":" + QCoreApplication::applicationDirPath() + "/lib/libproxyhook.so";
+    env.insert("LD_PRELOAD", preload);
+    if (useProxy) {
+        env.insert("BB10_SOCKS", "127.0.0.1:17890");
+        env.insert("BB10_PROXY_MODE", m_proxyHook->proxyMode());
+        env.insert("BB10_PROXY_RULES", m_proxyHook->proxyRulesPath());
+    }
     env.insert("QNX_CA_BUNDLE", dir + "/root_store.certs");
     env.insert("QNX_SCREEN_WIDTH", QString::number(width));
     env.insert("QNX_SCREEN_HEIGHT", QString::number(height));
@@ -1458,6 +1505,7 @@ void Engine::launch() {
     log(QString("starting Chromium 120: %1x%2 dsf=%3 port=%4 fonts=%5 wanted=%6")
             .arg(width).arg(height).arg(baseScaleFactor(), 0, 'g', 4)
             .arg(m_port).arg(env.value("QNX_FONT_DIR")).arg(m_wanted));
+    log(QString::fromLatin1(useProxy ? "proxy-server=hook" : "proxy-server=off"));
     m_devtools->setPort(m_port);
     m_downloadTools->setPort(m_port);
     m_process->start(dir + "/content_shell.exe", args);

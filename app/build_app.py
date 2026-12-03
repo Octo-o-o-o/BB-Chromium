@@ -80,6 +80,11 @@ def main():
         "/src/src/embed.c", "-lscreen", "-lbps",
     )
     docker(
+        "bb10-cc", "-shared", "-fPIC",
+        "-o", "/src/build/lib/libproxyhook.so",
+        "/src/proxy/connect_hook.c", "/src/proxy/rules.c", "-lsocket",
+    )
+    docker(
         "blackberry-nativepackager", "-devMode", "-package",
         "build/com.octoooo.bb10browser.bar", "bar-descriptor.xml",
         "-configuration", "Device-Debug",

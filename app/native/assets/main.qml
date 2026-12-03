@@ -17,6 +17,7 @@ Page {
     property real dismissKeyTime: 0
     property string noticeText: ""
     property int bookmarkCount: 0
+    property int proxySeen: -1
     property int historyCount: 0
     property int downloadCount: 0
 
@@ -31,6 +32,7 @@ Page {
                              || historySheet.opened || bookmarkSheet.opened
                              || downloadSheet.opened || zoomSheet.opened
                              || clearSheet.opened || contextSheet.opened
+                             || proxySheet.opened
     property bool showSuggestions: editing && addressField.text.length > 0
     property bool pageCovered: sheetOpen || editing || dialogOpen || engine.nativeOverlayOpen
 
@@ -196,6 +198,14 @@ Page {
         zoomSheet.close()
         clearSheet.close()
         contextSheet.close()
+        proxySheet.close()
+    }
+
+    function reloadProxyModel() {
+        proxyModel.clear()
+        var list = proxy.nodes
+        if (list && list.length > 0)
+            proxyModel.append(list)
     }
 
     function handleBack() {
@@ -1254,6 +1264,18 @@ Page {
                             }
                         }
                         Button {
+                            text: proxy.menuLabel
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            onClicked: {
+                                menuSheet.close()
+                                proxyUrlField.text = proxy.subscriptionUrl
+                                rulesField.text = proxy.rulesText
+                                root.reloadProxyModel()
+                                proxySheet.open()
+                                proxyListTimer.start()
+                            }
+                        }
+                        Button {
                             text: "搜索引擎：" + engine.searchLabel
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
@@ -1509,6 +1531,117 @@ Page {
                     Button { text: (engine.zoom == 125 ? "✓ " : "") + "125%"; horizontalAlignment: HorizontalAlignment.Fill; onClicked: { engine.setZoom(125); zoomSheet.close() } }
                     Button { text: (engine.zoom == 150 ? "✓ " : "") + "150%"; horizontalAlignment: HorizontalAlignment.Fill; onClicked: { engine.setZoom(150); zoomSheet.close() } }
                 }
+            }
+        },
+
+        Sheet {
+            id: proxySheet
+            onClosed: {
+                proxyListTimer.stop()
+                root.syncPageInput()
+            }
+            Page {
+                titleBar: TitleBar {
+                    title: "代理"
+                    dismissAction: ActionItem { title: "关闭"; onTriggered: proxySheet.close() }
+                }
+                ScrollView {
+                    scrollViewProperties.scrollMode: ScrollMode.Vertical
+                Container {
+                    leftPadding: 24
+                    rightPadding: 24
+                    topPadding: 16
+                    bottomPadding: 24
+                    Button {
+                        text: proxy.enabled ? "关闭代理" : "打开代理"
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        onClicked: proxy.setEnabled(!proxy.enabled)
+                    }
+                    Button {
+                        text: proxy.mode == "global" ? "✓ 全局" : "全局"
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        onClicked: proxy.setMode("global")
+                    }
+                    Button {
+                        text: proxy.mode == "rule" ? "✓ 代理" : "代理"
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        onClicked: proxy.setMode("rule")
+                    }
+                    Button {
+                        text: proxy.mode == "direct" ? "✓ 直连" : "直连"
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        onClicked: proxy.setMode("direct")
+                    }
+                    TextArea {
+                        id: rulesField
+                        hintText: "每行一条：DOMAIN-SUFFIX,google.com,PROXY"
+                        preferredHeight: 220
+                    }
+                    Button {
+                        text: "保存规则"
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        onClicked: proxy.setRulesText(rulesField.text)
+                    }
+                    Button {
+                        text: "恢复订阅规则"
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        onClicked: {
+                            proxy.resetSubscriptionRules()
+                            rulesField.text = proxy.rulesText
+                        }
+                    }
+                    TextField {
+                        id: proxyUrlField
+                        hintText: "Clash 订阅地址"
+                    }
+                    Button {
+                        text: "更新订阅"
+                        horizontalAlignment: HorizontalAlignment.Fill
+                        onClicked: {
+                            proxy.setSubscriptionUrl(proxyUrlField.text)
+                            proxy.refresh()
+                        }
+                    }
+                    Label {
+                        text: proxy.statusText
+                        multiline: true
+                    }
+                    ListView {
+                        preferredHeight: 480
+                        dataModel: ArrayDataModel { id: proxyModel }
+                        listItemComponents: [
+                            ListItemComponent {
+                                StandardListItem {
+                                    title: ListItemData.selected ? ("✓ " + ListItemData.name) : ListItemData.name
+                                    description: ListItemData.supported ? (ListItemData.type + "  " + ListItemData.server) : ListItemData.reason
+                                    enabled: ListItemData.supported
+                                }
+                            }
+                        ]
+                        onTriggered: {
+                            var row = dataModel.data(indexPath)
+                            if (row && row.supported) {
+                                proxy.selectNode(row.name)
+                                root.reloadProxyModel()
+                            }
+                        }
+                    }
+                }
+                }
+            }
+        },
+        Timer {
+            id: proxyListTimer
+            interval: 800
+            onTimeout: {
+                if (!proxySheet.opened) {
+                    proxyListTimer.stop()
+                    return
+                }
+                if (proxy.revision === root.proxySeen)
+                    return
+                root.proxySeen = proxy.revision
+                root.reloadProxyModel()
             }
         },
 

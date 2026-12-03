@@ -2,6 +2,7 @@
 /build/
 /dist/
 /app/native/build/
+/app/native/proxy/build-host/
 *.bar
 *.log
 

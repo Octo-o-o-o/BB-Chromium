@@ -19,6 +19,15 @@
 class QTimer;
 class DevTools;
 
+class ProxyLaunchHook {
+public:
+    virtual ~ProxyLaunchHook() {}
+    virtual bool acquire(QStringList *extraArgs, QString *error) = 0;
+    virtual bool proxyActive() const = 0;
+    virtual QString proxyMode() const = 0;
+    virtual QString proxyRulesPath() const = 0;
+};
+
 namespace bb {
 namespace cascades {
 namespace pickers {
@@ -111,6 +120,11 @@ public:
     Q_INVOKABLE void stopLoad();
     Q_INVOKABLE void restartEngine();
     Q_INVOKABLE void shutdown();
+    void setProxyLaunchHook(ProxyLaunchHook *hook);
+    void relaunchForNetwork();
+    void proxyBecameReady();
+    void continueDeferredLaunch();
+    bool processRunning() const;
 
     Q_INVOKABLE void newTab(const QString &url = QString());
     Q_INVOKABLE void switchTab(int index);
@@ -287,6 +301,7 @@ private:
     int viewHeight() const;
     double baseScaleFactor() const;
 
+    ProxyLaunchHook *m_proxyHook;
     DevTools *m_devtools;
     DevTools *m_downloadTools;
     QProcess *m_process;

@@ -2,9 +2,9 @@
 <qnx xmlns="http://www.qnx.com/schemas/application/1.0">
     <id>com.octoooo.bb10browser</id>
     <name>BB-Chromium</name>
-    <versionNumber>2.0.0</versionNumber>
-    <buildId>6</buildId>
-    <description>BB-Chromium by OctoLab (octoooo.com): a lightweight Chromium 120 browser for BlackBerry 10.</description>
+    <versionNumber>2.1.0</versionNumber>
+    <buildId>1</buildId>
+    <description>BB-Chromium by OctoLab (octoooo.com): a lightweight Chromium 120 browser for BlackBerry 10, with Clash subscription and Shadowsocks for this browser only.</description>
     <author>OctoLab (octoooo.com)</author>
     <authorId>gYAOctooooBB10Brwsr20261202</authorId>
     <icon><image>assets/icon.png</image></icon>
@@ -15,7 +15,9 @@
     <configuration name="Device-Debug">
         <platformArchitecture>armle-v7</platformArchitecture>
         <asset path="build/cmake/arm/o.le-v7-g/bb10browser" entry="true" type="Qnx/Elf">bb10browser</asset>
+        <asset path="build/cmake/arm/o.le-v7-g/bb10proxy" type="Qnx/Elf">bb10proxy</asset>
         <asset path="build/lib/libjianlanembed.so" type="Qnx/Elf">lib/libjianlanembed.so</asset>
+        <asset path="build/lib/libproxyhook.so" type="Qnx/Elf">lib/libproxyhook.so</asset>
         <asset path="engine/content_shell.exe" type="Qnx/Elf">engine/content_shell.exe</asset>
         <asset path="engine/libstdc++.so.6" type="Qnx/Elf">engine/libstdc++.so.6</asset>
         <asset path="engine/libgcc_s.so.1" type="Qnx/Elf">engine/libgcc_s.so.1</asset>

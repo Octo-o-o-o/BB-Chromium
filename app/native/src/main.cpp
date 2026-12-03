@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "host.h"
+#include "proxycontroller.h"
 
 #include <bb/cascades/AbstractPane>
 #include <bb/cascades/Application>
@@ -31,6 +32,7 @@ int main(int argc, char **argv) {
     qmlRegisterType<QTimer>("bbchromium", 1, 0, "Timer");
     Host host(&app);
     Engine engine(host.invokeManager(), &app);
+    ProxyController proxy(&engine, &app);
     bb::cascades::QmlDocument *document = bb::cascades::QmlDocument::create("asset:///main.qml").parent(&app);
     if (!document || document->hasErrors()) {
         writeQmlErrors(document, "load");
@@ -38,6 +40,7 @@ int main(int argc, char **argv) {
     }
     document->documentContext()->setContextProperty("host", &host);
     document->documentContext()->setContextProperty("engine", &engine);
+    document->documentContext()->setContextProperty("proxy", &proxy);
     bb::cascades::AbstractPane *scene = document->createRootObject<bb::cascades::AbstractPane>();
     if (!scene) {
         writeQmlErrors(document, "scene");
