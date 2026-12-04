@@ -4,7 +4,7 @@ BlackBerry 10 上的极简 **Chromium 120** 浏览器，采用 Via 风格极简�
 
 - **免编译下载**：
   - **GitHub Releases**：[Octo-o-o-o/BB-Chromium/releases](https://github.com/Octo-o-o-o/BB-Chromium/releases)
-  - **国内高速镜像（Cloudflare R2）**：当前仍是 [bb10-browser.bar (v2.0.0.6)](https://bb10-downloads.octoooo.com/bbtools/bb10-browser.bar)。2.1.0 以 GitHub Releases 为准。
+  - **国内高速镜像（Cloudflare R2）**：当前仍是 [bb10-browser.bar (v2.0.0.6)](https://bb10-downloads.octoooo.com/bbtools/bb10-browser.bar)。2.2.0 build 4 请从 GitHub Releases 下载。
   - **安装方式**：可通过 Sachesi、Darcy's BlackBerry Tools、`blackberry-deploy` 直接安装，或放入已安装 **[OctoBBTools](https://github.com/Octo-o-o-o/OctoBBTools)** 手机的 `downloads` 目录由工具箱校验 SHA-256 后离线一键安装。
 - **许可协议**：[PolyForm Noncommercial License 1.0.0](LICENSE)（个人与非商业用途永久免费，商业用途须另行付费授权）
 
@@ -23,7 +23,7 @@ BlackBerry 10 上的极简 **Chromium 120** 浏览器，采用 Via 风格极简�
 - **多标签页管理**：新建、切换、长按关闭单个标签页、关闭全部标签页，支持 `target="_blank"` / `window.open` 新标签页打开与纯下载页自动回退（不重载原页面）
 - **Q20 / Q10 硬件深度适配**：物理键盘与系统中文输入法接入网页输入框、起始页直接按键输入即搜索、光学触控板惯性滚动、实体返回键 / 菜单键映射
 - **Via 工具箱**：百度 / 必应 / Google / 搜狗 / DuckDuckGo 搜索引擎切换、地址栏即时书签与历史联想、页内查找（计数+上下跳转）、即时夜间模式（CDP `Emulation.setAutoDarkModeOverride` + 深色界面）、手机版/电脑版切换、页面缩放（80%–150%）、无图省流模式、复制/系统分享网址、缓存/Cookie/历史清理、JS `alert`/`confirm`/`prompt` 原生弹窗、`mailto:`/`tel:`/`sms:` 协议调用系统应用
-- **本浏览器订阅代理**：工具箱里有总开关。关闭、未选节点或选「直连」时，网页按原来的方式直连。打开后可以在「全局 / 代理 / 直连」之间切换：全局让本浏览器的 TCP 都走选中节点，代理按规则决定，直连全部不走代理。订阅里的多个节点可以点选。规则来自订阅，也可以在工具箱里改，并随时恢复订阅原文。目前能转发的只有 Shadowsocks AEAD（`aes-128-gcm`、`aes-256-gcm`、`chacha20-ietf-poly1305`，无插件）。规则支持 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`IP-CIDR`、`MATCH`；`DIRECT` 直连，`REJECT` 拒绝，其他策略名走当前选中的节点。不接管系统其他应用。
+- **本浏览器订阅代理**：工具箱里有总开关。关闭、未选节点或选「直连」时，网页按原来的方式直连。打开后可以在「全局 / 代理 / 直连」之间切换：全局让本浏览器的 TCP 都走选中节点，代理按规则决定，直连全部不走代理。订阅里的多个节点可以点选。规则来自订阅，也可以在工具箱里改，并随时恢复订阅原文。支持原生 TCP AnyTLS（仅限订阅明确设置 `skip-cert-verify: true` 的节点，此模式无法验证服务端身份）以及 Shadowsocks AEAD（`aes-128-gcm`、`aes-256-gcm`、`chacha20-ietf-poly1305`，无插件）。规则支持 `DOMAIN`、`DOMAIN-SUFFIX`、`DOMAIN-KEYWORD`、`IP-CIDR`、`MATCH`；`DIRECT` 直连，`REJECT` 拒绝，其他策略名走当前选中的节点。不接管系统其他应用。
 
 ### 标准多媒体支持（经 Q20 实机验证）
 - **静态与动态图片**：完整支持 PNG、JPEG、WebP、AVIF、BMP、ICO、SVG 以及动画 GIF、APNG、Animated WebP、Animated AVIF；遵循 W3C 自动播放策略（`document-user-activation-required`），支持现代网站静音 `<video autoplay loop muted playsinline>` 动图，并内置 `IntersectionObserver` 离屏自动暂停与后台切出省电保护（不劫持 `HTMLMediaElement.prototype.play`）

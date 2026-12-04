@@ -367,12 +367,14 @@ void testAnytls() {
         "  - {name: hk, type: anytls, server: example.com, port: 443, password: secret, sni: cdn.example, "
         "skip-cert-verify: true, alpn: [h2]}\n"
         "  - {name: locked, type: anytls, server: example.com, port: 443, password: secret}\n"
+        "  - {name: ws, type: anytls, server: example.com, port: 443, password: secret, skip-cert-verify: true, network: ws}\n"
         "proxy-groups:\n"
         "  - name: Proxies\n"
         "    type: select\n"
         "    proxies:\n"
         "      - hk\n"
         "      - locked\n"
+        "      - ws\n"
         "  - name: Direct\n"
         "    type: select\n"
         "    proxies:\n"
@@ -384,7 +386,7 @@ void testAnytls() {
     Subscription sub;
     YamlError error;
     expect(interpretSubscription(text, &sub, &error), "anytls yaml");
-    expect(sub.nodes.size() == 2 && sub.nodes[0].supported && sub.nodes[0].type == "anytls", "anytls selectable");
+    expect(sub.nodes.size() == 3 && !sub.nodes[2].supported && sub.nodes[0].supported && sub.nodes[0].type == "anytls", "anytls selectable");
     expect(sub.nodes[0].sni == "cdn.example" && sub.nodes[0].alpn == "h2" && sub.nodes[0].insecure, "anytls fields");
     expect(!sub.nodes[1].supported && sub.nodes[1].reason == "暂不能核验证书", "verify required");
     expect(sub.rules.size() >= 4 && sub.rules[0].find("GROUP ") == 0, "group preface");

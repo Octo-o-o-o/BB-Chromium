@@ -174,7 +174,9 @@ bool buildNodes(const YamlValue& root, Subscription* out, YamlError* error) {
         if (node.type.empty() || trimCopy(node.server).empty() || !portOk) {
             node.reason = "节点字段不完整";
         } else if (equalsFold(node.type, "anytls")) {
-            if (node.password.empty())
+            if (transport)
+                node.reason = "暂不支持插件或非 TCP 传输";
+            else if (node.password.empty())
                 node.reason = "缺少密码";
             else if (!node.insecure)
                 node.reason = "暂不能核验证书";
