@@ -1,5 +1,6 @@
 """Build the on-device browser BAR with the pinned BB10 toolchain."""
 import io
+import re
 import subprocess
 import zipfile
 from pathlib import Path
@@ -39,11 +40,11 @@ def ensure_invoke_target(data):
                     text = payload.decode("utf-8")
                     newline = "\r\n" if "\r\n" in text else "\n"
                     text = text.replace("\r\n", "\n")
-                    entry = "Entry-Point-Name: BB-Chromium\n"
-                    if entry not in text or "\nArchive-Asset-Name:" not in text:
+                    entry_match = re.search(r"^Entry-Point-Name:[^\n]*\n", text, re.M)
+                    if not entry_match or "\nArchive-Asset-Name:" not in text:
                         raise ValueError("manifest missing BB-Chromium entry point")
                     if "Entry-Point-Key: e1\n" not in text:
-                        text = text.replace(entry, entry + "Entry-Point-Key: e1\n", 1)
+                        text = text.replace(entry_match.group(0), entry_match.group(0) + "Entry-Point-Key: e1\n", 1)
                     invoke = (
                         "\nInvoke-Target-Key: %s\n"
                         "Invoke-Target-Label: BB-Chromium\n"

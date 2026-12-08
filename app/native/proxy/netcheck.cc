@@ -270,7 +270,7 @@ bool parseRuntimeJson(const std::string& json, RuntimeNode* node, std::string* e
     size_t nodeAt = json.find("\"node\"");
     if (nodeAt == std::string::npos) {
         if (error)
-            *error = "节点地址无效";
+            *error = "proxy_err_bad_server";
         return false;
     }
     std::string head = json.substr(0, nodeAt);
@@ -278,18 +278,18 @@ bool parseRuntimeJson(const std::string& json, RuntimeNode* node, std::string* e
     std::string listen;
     if (!findString(head, "listen", &listen) || listen != "127.0.0.1") {
         if (error)
-            *error = "监听地址无效";
+            *error = "proxy_err_bad_listen";
         return false;
     }
     int listenPort = 0;
     if (!findNumber(head, "port", &listenPort) || listenPort != 17890) {
         if (error)
-            *error = "监听端口无效";
+            *error = "proxy_err_bad_port";
         return false;
     }
     if (!findString(body, "server", &node->server) || node->server.empty() || hostForbidden(node->server)) {
         if (error)
-            *error = "节点地址无效";
+            *error = "proxy_err_bad_server";
         return false;
     }
     if (!findString(body, "type", &node->type) || node->type.empty())
@@ -297,20 +297,20 @@ bool parseRuntimeJson(const std::string& json, RuntimeNode* node, std::string* e
     node->type = lower(node->type);
     if (!findString(body, "password", &node->password) || node->password.empty()) {
         if (error)
-            *error = "缺少密码";
+            *error = "proxy_err_no_pass";
         return false;
     }
     int nodePort = 0;
     if (!findNumber(body, "port", &nodePort)) {
         if (error)
-            *error = "节点地址无效";
+            *error = "proxy_err_bad_server";
         return false;
     }
     node->port = nodePort;
     if (node->type == "anytls") {
         if (body.find("\"skipVerify\":true") == std::string::npos) {
             if (error)
-                *error = "暂不能核验证书";
+                *error = "proxy_err_cert";
             return false;
         }
         node->insecure = true;
@@ -318,26 +318,26 @@ bool parseRuntimeJson(const std::string& json, RuntimeNode* node, std::string* e
         findString(body, "alpn", &node->alpn);
         if (node->sni.size() > 253 || node->alpn.size() > 32) {
             if (error)
-                *error = "节点地址无效";
+                *error = "proxy_err_bad_server";
             return false;
         }
         return true;
     }
     if (node->type != "ss") {
         if (error)
-            *error = "暂不支持这种协议";
+            *error = "proxy_reason_protocol";
         return false;
     }
     if (!findString(body, "cipher", &node->cipher)) {
         if (error)
-            *error = "暂不支持这种加密";
+            *error = "proxy_reason_cipher";
         return false;
     }
     node->cipher = lower(node->cipher);
     if (node->cipher != "aes-128-gcm" && node->cipher != "aes-256-gcm" &&
         node->cipher != "chacha20-ietf-poly1305") {
         if (error)
-            *error = "暂不支持这种加密";
+            *error = "proxy_reason_cipher";
         return false;
     }
     return true;

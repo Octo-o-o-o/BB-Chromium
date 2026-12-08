@@ -1,6 +1,7 @@
 #include "engine.h"
 
 #include "devtools.h"
+#include "i18n.h"
 
 #include <bb/cascades/Application>
 #include <bb/cascades/ThemeSupport>
@@ -52,11 +53,11 @@ struct SearchDef {
 };
 
 const SearchDef kSearches[] = {
-    {"baidu",  "百度",       "https://m.baidu.com/s?word="},
-    {"bing",   "必应",       "https://www.bing.com/search?q="},
-    {"google", "Google",     "https://www.google.com/search?q="},
-    {"sogou",  "搜狗",       "https://m.sogou.com/web/searchList.jsp?keyword="},
-    {"duck",   "DuckDuckGo", "https://html.duckduckgo.com/html/?q="},
+    {"baidu",  "search_baidu", "https://m.baidu.com/s?word="},
+    {"bing",   "search_bing",  "https://www.bing.com/search?q="},
+    {"google", "Google",       "https://www.google.com/search?q="},
+    {"sogou",  "search_sogou", "https://m.sogou.com/web/searchList.jsp?keyword="},
+    {"duck",   "DuckDuckGo",   "https://html.duckduckgo.com/html/?q="},
 };
 const int kSearchCount = int(sizeof(kSearches) / sizeof(kSearches[0]));
 
@@ -399,7 +400,7 @@ bool sameOriginUrls(const QString &a, const QString &b) {
     return pa == pb;
 }
 
-QVariantMap mobileUserAgent() {
+QVariantMap mobileUserAgent(const QString &acceptLang) {
     QVariantList brands;
     QVariantMap b1;
     b1.insert("brand", QString("Chromium"));
@@ -423,12 +424,12 @@ QVariantMap mobileUserAgent() {
                   QString("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 "
                           "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36"));
     params.insert("platform", QString("Linux armv7l"));
-    params.insert("acceptLanguage", QString("zh-CN,zh;q=0.9,en;q=0.8"));
+    params.insert("acceptLanguage", acceptLang);
     params.insert("userAgentMetadata", hints);
     return params;
 }
 
-QVariantMap desktopUserAgent() {
+QVariantMap desktopUserAgent(const QString &acceptLang) {
     QVariantList brands;
     QVariantMap b1;
     b1.insert("brand", QString("Chromium"));
@@ -452,7 +453,7 @@ QVariantMap desktopUserAgent() {
                   QString("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 "
                           "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"));
     params.insert("platform", QString("Linux x86_64"));
-    params.insert("acceptLanguage", QString("zh-CN,zh;q=0.9,en;q=0.8"));
+    params.insert("acceptLanguage", acceptLang);
     params.insert("userAgentMetadata", hints);
     return params;
 }
@@ -598,7 +599,7 @@ void removeDirRecursively(const QString &dirPath) {
 
 }  // namespace
 
-Engine::Engine(bb::system::InvokeManager *invokeManager, QObject *parent)
+Engine::Engine(bb::system::InvokeManager *invokeManager, I18n *i18n, QObject *parent)
     : QObject(parent),
       m_proxyHook(0),
       m_devtools(new DevTools(this)),
@@ -612,6 +613,7 @@ Engine::Engine(bb::system::InvokeManager *invokeManager, QObject *parent)
       m_downloadReadyTimer(new QTimer(this)),
       m_browserReconnectTimer(new QTimer(this)),
       m_invokeManager(invokeManager),
+      m_i18n(i18n),
       m_view(0),
       m_state("idle"),
       m_viewWidth(720),
@@ -647,7 +649,7 @@ Engine::Engine(bb::system::InvokeManager *invokeManager, QObject *parent)
       m_tabFloorEntryId(0),
       m_nextSaveId(1),
       m_nextTabId(1),
-      m_searchEngine("baidu"),
+      m_searchEngine(i18n ? i18n->meta("default_search_engine", "google") : QString("google")),
       m_activeTab(0) {
     qsrand(uint(QDateTime::currentMSecsSinceEpoch() & 0xffffffff));
 
@@ -733,11 +735,13 @@ Engine::Engine(bb::system::InvokeManager *invokeManager, QObject *parent)
 
     QVariantMap firstTab;
     firstTab.insert("id", m_nextTabId++);
-    firstTab.insert("title", QString::fromUtf8("起始页"));
+    firstTab.insert("title", trKey("home_tab_title"));
     firstTab.insert("url", QString());
     firstTab.insert("isHome", true);
     m_tabs.append(firstTab);
     m_activeTab = 0;
+    if (m_i18n)
+        connect(m_i18n, SIGNAL(languageChanged()), this, SLOT(onLanguageChanged()));
 }
 
 Engine::~Engine() {
@@ -796,8 +800,40 @@ bool Engine::canGoForward() const {
     return !activeTabHome() && m_historyIndex >= 0 && m_historyIndex < m_entries.size() - 1;
 }
 
+QString Engine::trKey(const char *key) const {
+    const QString k = QString::fromLatin1(key);
+    return m_i18n ? m_i18n->tr(k) : k;
+}
+
+QString Engine::trKey1(const char *key, const QString &a0) const {
+    const QString k = QString::fromLatin1(key);
+    return m_i18n ? m_i18n->tr1(k, a0) : a0;
+}
+
+QString Engine::acceptLanguageHeader() const {
+    return m_i18n ? m_i18n->meta("http_accept_language", "en-US,en;q=0.9") : QString::fromLatin1("en-US,en;q=0.9");
+}
+
+void Engine::onLanguageChanged() {
+    for (int i = 0; i < m_tabs.size(); ++i) {
+        QVariantMap tab = m_tabs.at(i).toMap();
+        if (tab.value("isHome").toBool()) {
+            tab.insert("title", trKey("home_tab_title"));
+            m_tabs[i] = tab;
+        }
+    }
+    emit tabsChanged();
+    emit settingsChanged();
+    emit libraryChanged();
+    if (m_attached)
+        applyUserAgentAndViewport();
+}
+
 QString Engine::searchLabel() const {
-    return QString::fromUtf8(kSearches[searchIndex(m_searchEngine)].label);
+    const QString raw = QString::fromLatin1(kSearches[searchIndex(m_searchEngine)].label);
+    if (raw.startsWith(QLatin1String("search_")))
+        return trKey(raw.toLatin1().constData());
+    return raw;
 }
 
 QString Engine::searchUrlBase() const {
@@ -1067,7 +1103,7 @@ void Engine::updateActiveTab(const QString &url, const QString &title, bool isHo
     if (!title.isEmpty())
         tab.insert("title", title);
     else if (isHome)
-        tab.insert("title", QString::fromUtf8("起始页"));
+        tab.insert("title", trKey("home_tab_title"));
     else if (!url.isEmpty())
         tab.insert("title", url);
     tab.insert("isHome", isHome);
@@ -1089,7 +1125,7 @@ void Engine::restorePendingDownloadTab() {
     if (m_tabs.isEmpty()) {
         QVariantMap fresh;
         fresh.insert("id", m_nextTabId++);
-        fresh.insert("title", QString::fromUtf8("起始页"));
+        fresh.insert("title", trKey("home_tab_title"));
         fresh.insert("url", QString());
         fresh.insert("isHome", true);
         m_tabs.append(fresh);
@@ -1145,7 +1181,7 @@ void Engine::openFromWindowOpen(const QString &url) {
     if (url.isEmpty())
         return;
     if (m_tabs.size() >= 16) {
-        emit note(QString::fromUtf8("最多同时保留 16 个标签页"));
+        emit note(trKey("note_max_tabs"));
         open(url);
         return;
     }
@@ -1211,7 +1247,7 @@ void Engine::goHome() {
         m_pageEditing = false;
         emit pageEditingChanged();
     }
-    updateActiveTab(QString(), QString::fromUtf8("起始页"), true);
+    updateActiveTab(QString(), trKey("home_tab_title"), true);
     emit pageChanged();
     emit historyChanged();
     emit libraryChanged();
@@ -1232,14 +1268,14 @@ void Engine::newTab(const QString &url) {
     }
     clearPendingTabSnapshot();
     if (m_tabs.size() >= 16) {
-        emit note(QString::fromUtf8("最多同时保留 16 个标签页"));
+        emit note(trKey("note_max_tabs"));
         if (!url.isEmpty())
             open(url);
         return;
     }
     QVariantMap tab;
     tab.insert("id", m_nextTabId++);
-    tab.insert("title", url.isEmpty() ? QString::fromUtf8("起始页") : url);
+    tab.insert("title", url.isEmpty() ? trKey("home_tab_title") : url);
     tab.insert("url", url);
     tab.insert("isHome", url.isEmpty());
     m_tabs.append(tab);
@@ -1279,7 +1315,7 @@ void Engine::closeTab(int index) {
     if (m_tabs.isEmpty()) {
         QVariantMap fresh;
         fresh.insert("id", m_nextTabId++);
-        fresh.insert("title", QString::fromUtf8("起始页"));
+        fresh.insert("title", trKey("home_tab_title"));
         fresh.insert("url", QString());
         fresh.insert("isHome", true);
         m_tabs.append(fresh);
@@ -1313,7 +1349,7 @@ void Engine::closeAllTabs() {
     m_tabs.clear();
     QVariantMap fresh;
     fresh.insert("id", m_nextTabId++);
-    fresh.insert("title", QString::fromUtf8("起始页"));
+    fresh.insert("title", trKey("home_tab_title"));
     fresh.insert("url", QString());
     fresh.insert("isHome", true);
     m_tabs.append(fresh);
@@ -1364,7 +1400,7 @@ void Engine::launch() {
     if (!QFile::exists(dir + "/content_shell.exe")) {
         log("missing " + dir + "/content_shell.exe");
         setState("failed");
-        emit note(QString::fromUtf8("安装包里没有 Chrome 内核"));
+        emit note(trKey("note_missing_engine"));
         return;
     }
     QStringList proxyArgs;
@@ -1379,7 +1415,7 @@ void Engine::launch() {
     if (group.isEmpty()) {
         log("window group is empty");
         setState("failed");
-        emit note(QString::fromUtf8("窗口还没准备好"));
+        emit note(trKey("note_window_not_ready"));
         return;
     }
 
@@ -1526,7 +1562,7 @@ void Engine::probe() {
         m_pendingSaves.clear();
         log("devtools did not answer after 120 probes");
         setState("failed");
-        emit note(QString::fromUtf8("Chrome 内核启动超时"));
+        emit note(trKey("note_engine_timeout"));
         return;
     }
     m_devtools->listTargets();
@@ -1699,7 +1735,7 @@ void Engine::browserCallFailed(int, const QString &method, const QString &messag
 
 void Engine::detached() {
     m_attached = false;
-    failAllActiveSaves(QString::fromUtf8("内核连接断开"));
+    failAllActiveSaves(trKey("note_engine_disconnected"));
     clearFullscreen();
     closeFilePicker();
     if ((m_state == "ready" || m_state == "starting")
@@ -1716,7 +1752,7 @@ void Engine::applyUserAgentAndViewport() {
     if (!m_attached)
         return;
     if (m_desktop) {
-        m_devtools->call("Emulation.setUserAgentOverride", desktopUserAgent());
+        m_devtools->call("Emulation.setUserAgentOverride", desktopUserAgent(acceptLanguageHeader()));
         const double desktopW = 980.0;
         const int desktopH = qRound(desktopW * viewHeight() / qMax(1, viewWidth()));
         QVariantMap metrics;
@@ -1730,7 +1766,7 @@ void Engine::applyUserAgentAndViewport() {
         touch.insert("maxTouchPoints", 5);
         m_devtools->call("Emulation.setTouchEmulationEnabled", touch);
     } else {
-        m_devtools->call("Emulation.setUserAgentOverride", mobileUserAgent());
+        m_devtools->call("Emulation.setUserAgentOverride", mobileUserAgent(acceptLanguageHeader()));
         QVariantMap metrics;
         metrics.insert("width", 0);
         metrics.insert("height", 0);
@@ -1949,8 +1985,8 @@ void Engine::protocolEvent(const QString &method, const QVariantMap &params) {
         clearPendingTabSnapshot();
         clearFullscreen();
         closeFilePicker();
-        failAllActiveSaves(QString::fromUtf8("页面崩溃"));
-        emit note(QString::fromUtf8("页面崩溃了，请点击刷新"));
+        failAllActiveSaves(trKey("note_page_crashed"));
+        emit note(trKey("note_page_crashed_reload"));
     }
 }
 
@@ -1998,9 +2034,14 @@ void Engine::pageEvent(const QVariantMap &event) {
         if (isExternalProtocolUri(targetUrl))
             openExternalUri(targetUrl);
     } else if (type == "note") {
-        const QString text = event.value("text").toString();
-        if (!text.isEmpty())
-            emit note(text);
+        const QString code = event.value("code").toString();
+        if (!code.isEmpty() && m_i18n && m_i18n->hasKey(code)) {
+            emit note(m_i18n->tr(code));
+        } else {
+            const QString text = event.value("text").toString();
+            if (!text.isEmpty())
+                emit note(text);
+        }
     }
 }
 
@@ -2056,13 +2097,13 @@ void Engine::replied(int id, const QString &method, const QVariantMap &result) {
                 closeIoStream(stream);
                 QString err;
                 if (status == 403)
-                    err = QString::fromUtf8("HTTP 403（来源站防盗链限制）");
+                    err = trKey("note_http_403");
                 else if (status >= 400)
                     err = QString("HTTP %1").arg(status);
                 else
                     err = res.value("netErrorName").toString();
                 if (err.isEmpty())
-                    err = QString::fromUtf8("读取资源失败");
+                    err = trKey("note_read_resource_failed");
                 finishSaved(dlId, err);
             }
             return;
@@ -2095,7 +2136,7 @@ void Engine::replied(int id, const QString &method, const QVariantMap &result) {
                     emitDownloadsChanged(false);
                     keepReading = !eof;
                 } else {
-                    finishSaved(dlId, QString::fromUtf8("写入文件失败"));
+                    finishSaved(dlId, trKey("note_write_file_failed"));
                     stillRunning = false;
                 }
             }
@@ -2175,7 +2216,7 @@ void Engine::callFailed(int id, const QString &method, const QString &message) {
     if (m_saves.contains(id))
         finishSaved(m_saves.take(id).at(0), message);
     if (method == "DOM.setFileInputFiles")
-        emit note(QString::fromUtf8("选择上传文件失败，请重试"));
+        emit note(trKey("note_upload_picker_failed"));
     log(method + " failed: " + message);
 }
 
@@ -2232,7 +2273,7 @@ void Engine::restartEngine() {
     stopProcess();
     setState("idle");
     if (m_url.isEmpty() || activeTabHome()) {
-        emit note(QString::fromUtf8("内核已重置"));
+        emit note(trKey("note_engine_reset"));
         return;
     }
     m_wanted = m_url;
@@ -2270,7 +2311,7 @@ void Engine::setSearchEngine(const QString &id) {
     m_searchEngine = next;
     saveLibrary();
     emit libraryChanged();
-    emit note(QString::fromUtf8("搜索引擎已切换为 ") + searchLabel());
+    emit note(trKey1("note_search_switched", searchLabel()));
 }
 
 void Engine::setDesktop(bool enabled) {
@@ -2283,7 +2324,7 @@ void Engine::setDesktop(bool enabled) {
         applyUserAgentAndViewport();
         reload();
     }
-    emit note(enabled ? QString::fromUtf8("已切换为电脑版网页") : QString::fromUtf8("已切换为手机版网页"));
+    emit note(enabled ? trKey("note_desktop_on") : trKey("note_desktop_off"));
 }
 
 void Engine::setNightMode(bool enabled) {
@@ -2294,7 +2335,7 @@ void Engine::setNightMode(bool enabled) {
     applyTheme();
     emit settingsChanged();
     applyNightMode();
-    emit note(enabled ? QString::fromUtf8("已开启夜间模式") : QString::fromUtf8("已关闭夜间模式"));
+    emit note(enabled ? trKey("note_night_on") : trKey("note_night_off"));
 }
 
 void Engine::setNoImages(bool enabled) {
@@ -2303,7 +2344,7 @@ void Engine::setNoImages(bool enabled) {
     m_noImages = enabled;
     saveLibrary();
     emit settingsChanged();
-    emit note(enabled ? QString::fromUtf8("已开启无图省流模式") : QString::fromUtf8("已恢复网页图片显示"));
+    emit note(enabled ? trKey("note_noimages_on") : trKey("note_noimages_off"));
     if (m_state != "idle")
         restartEngine();
 }
@@ -2318,7 +2359,7 @@ void Engine::setZoom(int percent) {
     saveLibrary();
     emit settingsChanged();
     applyZoom();
-    emit note(QString::fromUtf8("页面缩放 %1%").arg(percent));
+    emit note(trKey1("note_zoom_fmt", QString::number(percent)));
 }
 
 void Engine::setVerifyCerts(bool enabled) {
@@ -2444,7 +2485,7 @@ void Engine::clearVisits() {
     m_visits.clear();
     saveLibrary();
     emit libraryChanged();
-    emit note(QString::fromUtf8("已清空历史记录"));
+    emit note(trKey("note_history_cleared"));
 }
 
 void Engine::toggleBookmark() {
@@ -2452,7 +2493,7 @@ void Engine::toggleBookmark() {
         return;
     if (bookmarked()) {
         removeBookmark(m_url);
-        emit note(QString::fromUtf8("已取消书签"));
+        emit note(trKey("note_bookmark_removed"));
     } else {
         addBookmark();
     }
@@ -2474,7 +2515,7 @@ void Engine::addBookmark() {
     m_bookmarks.prepend(item);
     saveLibrary();
     emit libraryChanged();
-    emit note(QString::fromUtf8("已加入书签"));
+    emit note(trKey("note_bookmark_added"));
 }
 
 void Engine::removeBookmark(const QString &url) {
@@ -2580,7 +2621,7 @@ void Engine::downloadEvent(const QString &method, const QVariantMap &params) {
             m_downloads.removeLast();
         saveLibrary();
         emitDownloadsChanged(true);
-        emit note(QString::fromUtf8("开始下载 ") + cleanName);
+        emit note(trKey1("note_download_started", cleanName));
         log("download began: " + cleanName + " " + storedUrl);
         return;
     }
@@ -2640,15 +2681,15 @@ void Engine::downloadEvent(const QString &method, const QVariantMap &params) {
         }
         if (moved) {
             item.insert("state", QString("completed"));
-            emit note(QString::fromUtf8("下载完成: ") + item.value("filename").toString());
+            emit note(trKey1("note_download_done", item.value("filename").toString()));
             log("download completed: " + item.value("path").toString());
         } else if (!QFile::exists(srcPath)) {
             item.insert("state", QString("failed"));
-            emit note(QString::fromUtf8("下载失败: 文件未写入磁盘"));
+            emit note(trKey("note_download_no_disk"));
             log("download missing after complete: " + srcPath);
         } else {
             item.insert("state", QString("completed"));
-            emit note(QString::fromUtf8("下载完成: ") + item.value("filename").toString());
+            emit note(trKey1("note_download_done", item.value("filename").toString()));
             log("download completed (unrenamed): " + item.value("path").toString());
         }
     } else if (wasRunning && state == "canceled") {
@@ -2658,10 +2699,10 @@ void Engine::downloadEvent(const QString &method, const QVariantMap &params) {
         QFile::remove(guidPath + ".crdownload");
         if (userCanceled) {
             item.insert("state", QString("canceled"));
-            emit note(QString::fromUtf8("已取消下载: ") + item.value("filename").toString());
+            emit note(trKey1("note_download_canceled", item.value("filename").toString()));
         } else {
             item.insert("state", QString("failed"));
-            emit note(QString::fromUtf8("下载失败: ") + item.value("filename").toString());
+            emit note(trKey1("note_download_failed", item.value("filename").toString()));
         }
     } else {
         item.insert("state", state);
@@ -2678,7 +2719,7 @@ void Engine::downloadEvent(const QString &method, const QVariantMap &params) {
 
 void Engine::triggerInPageDownload(const QString &url, const QString &suggestedName, bool isBlob) {
     if (!m_attached) {
-        emit note(QString::fromUtf8("内核未就绪，无法下载"));
+        emit note(trKey("note_engine_not_ready_dl"));
         return;
     }
     const QString fn = isBlob ? QLatin1String("saveBlob") : QLatin1String("triggerDownload");
@@ -2702,7 +2743,7 @@ void Engine::saveResource(const QString &url, const QString &suggestedName) {
         const QByteArray raw = url.toUtf8();
         const int comma = raw.indexOf(',');
         if (comma < 5) {
-            emit note(QString::fromUtf8("无法解析内嵌数据"));
+            emit note(trKey("note_invalid_data_uri"));
             return;
         }
         const QByteArray header = raw.mid(5, comma - 5);
@@ -2710,7 +2751,7 @@ void Engine::saveResource(const QString &url, const QString &suggestedName) {
         if (dataUriHasBase64(header))
             body = QByteArray::fromBase64(body);
         if (body.isEmpty()) {
-            emit note(QString::fromUtf8("内嵌数据为空"));
+            emit note(trKey("note_empty_data_uri"));
             return;
         }
         const QString mime = QString::fromUtf8(header.split(';').first()).trimmed();
@@ -2745,8 +2786,8 @@ void Engine::saveResource(const QString &url, const QString &suggestedName) {
             m_downloads.removeLast();
         saveLibrary();
         emitDownloadsChanged(true);
-        emit note(ok ? QString::fromUtf8("已保存: ") + item.value("filename").toString()
-                     : QString::fromUtf8("保存失败"));
+        emit note(ok ? trKey1("note_saved_file", item.value("filename").toString())
+                     : trKey("note_save_failed"));
         return;
     }
 
@@ -2758,7 +2799,7 @@ void Engine::saveResource(const QString &url, const QString &suggestedName) {
     const QUrl parsed(url);
     const QString scheme = parsed.scheme().toLower();
     if (scheme != "http" && scheme != "https") {
-        emit note(QString::fromUtf8("无法下载此链接"));
+        emit note(trKey("note_cannot_download"));
         return;
     }
     if (!m_attached || m_mainFrameId.isEmpty()) {
@@ -2767,7 +2808,7 @@ void Engine::saveResource(const QString &url, const QString &suggestedName) {
         if (m_state == "failed")
             return;
         m_pendingSaves.append(qMakePair(url, suggestedName));
-        emit note(QString::fromUtf8("正在启动内核以开始下载…"));
+        emit note(trKey("note_starting_for_dl"));
         return;
     }
 
@@ -2791,7 +2832,7 @@ void Engine::saveResource(const QString &url, const QString &suggestedName) {
     while (m_downloads.size() > 60)
         m_downloads.removeLast();
     emitDownloadsChanged(true);
-    emit note(QString::fromUtf8("开始保存 ") + item.value("filename").toString());
+    emit note(trKey1("note_saving_started", item.value("filename").toString()));
 
     QVariantMap options;
     options.insert("disableCache", false);
@@ -2802,7 +2843,7 @@ void Engine::saveResource(const QString &url, const QString &suggestedName) {
     params.insert("options", options);
     const int callId = m_devtools->call("Network.loadNetworkResource", params);
     if (callId < 0)
-        finishSaved(id, QString::fromUtf8("连接断开"));
+        finishSaved(id, trKey("note_conn_lost"));
     else
         m_saves.insert(callId, QStringList() << id << QString());
 }
@@ -2813,7 +2854,7 @@ void Engine::readSavedChunk(const QString &id, const QString &stream) {
     params.insert("size", 131072);
     const int callId = m_devtools->call("IO.read", params);
     if (callId < 0)
-        finishSaved(id, QString::fromUtf8("读取中断"));
+        finishSaved(id, trKey("note_read_interrupted"));
     else
         m_saves.insert(callId, QStringList() << id << stream);
 }
@@ -2854,8 +2895,8 @@ void Engine::finishSaved(const QString &id, const QString &error) {
     saveLibrary();
     emitDownloadsChanged(true);
     emit note(error.isEmpty()
-                  ? QString::fromUtf8("已保存: ") + item.value("filename").toString()
-                  : QString::fromUtf8("保存失败: ") + error);
+                  ? trKey1("note_saved_file", item.value("filename").toString())
+                  : trKey1("note_save_failed_err", error));
 }
 
 void Engine::failAllActiveSaves(const QString &reason) {
@@ -2910,7 +2951,7 @@ void Engine::cancelDownload(const QString &id) {
         QFile::remove(item.value("path").toString());
         saveLibrary();
         emitDownloadsChanged(true);
-        emit note(QString::fromUtf8("已取消下载: ") + item.value("filename").toString());
+        emit note(trKey1("note_download_canceled", item.value("filename").toString()));
         return;
     }
     m_userCanceledDownloads.insert(id);
@@ -2925,7 +2966,7 @@ void Engine::cancelDownload(const QString &id) {
         QFile::remove(guidPath + ".crdownload");
         saveLibrary();
         emitDownloadsChanged(true);
-        emit note(QString::fromUtf8("已取消下载: ") + item.value("filename").toString());
+        emit note(trKey1("note_download_canceled", item.value("filename").toString()));
     }
 }
 
@@ -2940,7 +2981,7 @@ void Engine::retryDownload(const QString &id) {
     const QString url = item.value("url").toString();
     if (!url.startsWith("http://", Qt::CaseInsensitive)
         && !url.startsWith("https://", Qt::CaseInsensitive)) {
-        emit note(QString::fromUtf8("此任务不支持重试下载"));
+        emit note(trKey("note_retry_unsupported"));
         return;
     }
     saveResource(url, item.value("filename").toString());
@@ -2963,7 +3004,7 @@ void Engine::invokeDownloadOpen(const QString &path, bool fallbackView, bool alr
     bb::system::InvokeTargetReply *reply = m_invokeManager->invoke(request);
     if (!reply) {
         setCardOpen(false);
-        emit note(QString::fromUtf8("无法调用系统应用打开此文件"));
+        emit note(trKey("note_open_app_failed"));
         return;
     }
     InvokeMeta meta;
@@ -2983,7 +3024,7 @@ void Engine::openDownload(const QString &id) {
         return;
     const QString path = item.value("path").toString();
     if (path.isEmpty() || !QFile::exists(path)) {
-        emit note(QString::fromUtf8("文件不存在，可能已被移动或删除"));
+        emit note(trKey("note_file_missing"));
         return;
     }
     invokeDownloadOpen(path, false, false);
@@ -2994,7 +3035,7 @@ void Engine::openExternalMedia(const QString &url, const QString &kind) {
         return;
     if (!url.startsWith("http://", Qt::CaseInsensitive)
         && !url.startsWith("https://", Qt::CaseInsensitive)) {
-        emit note(QString::fromUtf8("仅支持使用系统播放器打开网络音视频直链"));
+        emit note(trKey("note_media_http_only"));
         return;
     }
     if (m_attached)
@@ -3019,7 +3060,7 @@ void Engine::openExternalMedia(const QString &url, const QString &kind) {
     bb::system::InvokeTargetReply *reply = m_invokeManager->invoke(request);
     if (!reply) {
         setCardOpen(false);
-        emit note(QString::fromUtf8("无法启动系统播放器"));
+        emit note(trKey("note_player_launch_failed"));
         return;
     }
     InvokeMeta meta;
@@ -3054,7 +3095,7 @@ void Engine::invokeExternalUri(const QString &uri, const QString &action, bool a
     bb::system::InvokeTargetReply *reply = m_invokeManager->invoke(request);
     if (!reply) {
         setCardOpen(false);
-        emit note(QString::fromUtf8("无法调用系统应用处理此链接"));
+        emit note(trKey("note_uri_launch_failed"));
         return;
     }
     InvokeMeta meta;
@@ -3082,7 +3123,7 @@ void Engine::shareText(const QString &text) {
     bb::system::InvokeTargetReply *reply = m_invokeManager->invoke(request);
     if (!reply) {
         setCardOpen(false);
-        emit note(QString::fromUtf8("无法打开系统分享菜单"));
+        emit note(trKey("note_share_failed"));
         return;
     }
     InvokeMeta meta;
@@ -3119,13 +3160,13 @@ void Engine::onInvokeFinished() {
         }
         setCardOpen(false);
         if (meta.kind == "media")
-            emit note(QString::fromUtf8("系统播放器无法直接播放，可先保存后本地打开"));
+            emit note(trKey("note_media_player_fallback"));
         else if (meta.kind == "uri")
-            emit note(QString::fromUtf8("系统未找到可处理此链接的应用"));
+            emit note(trKey("note_no_uri_app"));
         else if (meta.kind == "share")
-            emit note(QString::fromUtf8("无法打开系统分享菜单"));
+            emit note(trKey("note_share_failed"));
         else
-            emit note(QString::fromUtf8("系统未找到可打开此格式的应用，文件已保存在下载目录"));
+            emit note(trKey("note_no_file_app"));
         return;
     }
     const bool isCard = (targetType == bb::system::InvokeTarget::Card)
@@ -3146,7 +3187,7 @@ void Engine::openPendingFilePicker() {
     }
     using namespace bb::cascades::pickers;
     m_filePicker = new FilePicker(this);
-    m_filePicker->setTitle(QString::fromUtf8("选择上传文件"));
+    m_filePicker->setTitle(trKey("picker_upload_title"));
     m_filePicker->setType(FileType::Picture | FileType::Document | FileType::Music | FileType::Video | FileType::Other);
     m_filePicker->setDefaultType(FileType::Other);
     m_filePicker->setMode(m_pendingFileMultiple ? FilePickerMode::PickerMultiple : FilePickerMode::Picker);
@@ -3194,7 +3235,7 @@ void Engine::onFilePickerError(bb::cascades::pickers::FilePickerError::Type erro
     log(QString("file picker error %1").arg(int(error)));
     m_pendingFileNodeId = 0;
     closeFilePicker();
-    emit note(QString::fromUtf8("打开文件选择器失败"));
+    emit note(trKey("note_picker_open_failed"));
 }
 
 void Engine::onFilePickerClosed() {
@@ -3244,7 +3285,7 @@ void Engine::deleteDownload(const QString &id, bool deleteFile) {
     saveLibrary();
     emitDownloadsChanged(true);
     if (deleteFile)
-        emit note(QString::fromUtf8("已删除文件及下载记录"));
+        emit note(trKey("note_dl_and_file_deleted"));
 }
 
 void Engine::clearFinishedDownloads() {
@@ -3254,7 +3295,7 @@ void Engine::clearFinishedDownloads() {
     }
     saveLibrary();
     emitDownloadsChanged(true);
-    emit note(QString::fromUtf8("已清除已完成下载记录"));
+    emit note(trKey("note_dl_finished_cleared"));
 }
 
 // ---- Cache & Data --------------------------------------------------------
@@ -3271,10 +3312,10 @@ void Engine::clearCache() {
         removeDirRecursively(dataDir + "/GPUCache");
         removeDirRecursively(dataDir + "/DawnCache");
     } else {
-        emit note(QString::fromUtf8("内核正在启动，请稍后重试"));
+        emit note(trKey("note_engine_busy_retry"));
         return;
     }
-    emit note(QString::fromUtf8("已清除缓存"));
+    emit note(trKey("note_cache_cleared"));
 }
 
 void Engine::clearCookies() {
@@ -3293,10 +3334,10 @@ void Engine::clearCookies() {
         for (int i = 0; i < n; ++i)
             QFile::remove(dataDir + QLatin1String(kCookieFiles[i]));
     } else {
-        emit note(QString::fromUtf8("内核正在启动，请稍后重试"));
+        emit note(trKey("note_engine_busy_retry"));
         return;
     }
-    emit note(QString::fromUtf8("已清除 Cookie"));
+    emit note(trKey("note_cookies_cleared"));
 }
 
 void Engine::clearAllData() {
@@ -3329,8 +3370,8 @@ void Engine::clearAllData() {
     saveLibrary();
     emit libraryChanged();
     emit note(clearedBrowserData
-                  ? QString::fromUtf8("已清除缓存、Cookie 和历史记录")
-                  : QString::fromUtf8("已清空历史记录（内核正在启动，缓存和 Cookie 请稍后重试）"));
+                  ? trKey("note_all_cleared")
+                  : trKey("note_all_partial_cleared"));
 }
 
 // ---- Find, Keyboard, Trackpad, Dialogs -----------------------------------
@@ -3426,7 +3467,7 @@ void Engine::paste() {
     bb::system::Clipboard clipboard;
     const QString text = QString::fromUtf8(clipboard.value(QLatin1String("text/plain")));
     if (text.isEmpty()) {
-        emit note(QString::fromUtf8("剪贴板为空"));
+        emit note(trKey("toast_clipboard_empty"));
         return;
     }
     typeText(text);
@@ -3517,7 +3558,7 @@ void Engine::stopProcess() {
     clearFullscreen();
     closeFilePicker();
     m_evals.clear();
-    failAllActiveSaves(QString::fromUtf8("内核已停止"));
+    failAllActiveSaves(trKey("note_engine_stopped"));
     failAllInProgressNativeDownloads();
     m_attached = false;
     if (!m_process) {
@@ -3558,7 +3599,7 @@ void Engine::processFinished(int exitCode, QProcess::ExitStatus status) {
     clearPendingTabSnapshot();
     clearFullscreen();
     closeFilePicker();
-    failAllActiveSaves(QString::fromUtf8("内核已退出"));
+    failAllActiveSaves(trKey("note_engine_exited"));
     failAllInProgressNativeDownloads();
     if (m_restart) {
         m_restart = false;
@@ -3569,7 +3610,7 @@ void Engine::processFinished(int exitCode, QProcess::ExitStatus status) {
     if (!m_stopping && m_state == "starting") {
         m_pendingSaves.clear();
         setState("failed");
-        emit note(QString::fromUtf8("Chrome 内核启动异常退出"));
+        emit note(trKey("note_engine_start_crash"));
     } else if (!m_stopping) {
         m_pendingSaves.clear();
         setLoading(false);
@@ -3583,6 +3624,6 @@ void Engine::processError(QProcess::ProcessError error) {
         m_pendingSaves.clear();
         m_probeTimer->stop();
         setState("failed");
-        emit note(QString::fromUtf8("Chrome 内核无法启动"));
+        emit note(trKey("note_engine_launch_failed"));
     }
 }

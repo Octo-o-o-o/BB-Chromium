@@ -1,5 +1,6 @@
 #include "engine.h"
 #include "host.h"
+#include "i18n.h"
 #include "keyboardinset.h"
 #include "proxycontroller.h"
 
@@ -31,15 +32,18 @@ int main(int argc, char **argv) {
     bb::cascades::Application app(argc, argv);
     QTextCodec::setCodecForLocale(QTextCodec::codecForName("UTF-8"));
     qmlRegisterType<QTimer>("bbchromium", 1, 0, "Timer");
+    I18n i18n(QString("OctoLab"), QString("BBChromium"), &app);
+    i18n.loadFromDirectory(QCoreApplication::applicationDirPath() + "/assets/i18n");
     Host host(&app);
     KeyboardInset keyboardInset(&app);
-    Engine engine(host.invokeManager(), &app);
-    ProxyController proxy(&engine, &app);
+    Engine engine(host.invokeManager(), &i18n, &app);
+    ProxyController proxy(&engine, &i18n, &app);
     bb::cascades::QmlDocument *document = bb::cascades::QmlDocument::create("asset:///main.qml").parent(&app);
     if (!document || document->hasErrors()) {
         writeQmlErrors(document, "load");
         return 1;
     }
+    document->documentContext()->setContextProperty("i18n", &i18n);
     document->documentContext()->setContextProperty("host", &host);
     document->documentContext()->setContextProperty("keyboardInset", &keyboardInset);
     document->documentContext()->setContextProperty("engine", &engine);

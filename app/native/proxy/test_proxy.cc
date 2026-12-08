@@ -92,13 +92,13 @@ void testBlock() {
     expect(sub.nodes.size() == 4, "select order drops DIRECT");
     if (sub.nodes.size() == 4) {
         expect(sub.nodes[0].name == "plugged" && !sub.nodes[0].supported, "plugin first");
-        expect(sub.nodes[0].reason == "暂不支持插件", "plugin reason");
+        expect(sub.nodes[0].reason == "proxy_reason_plugin", "plugin reason");
         expect(sub.nodes[1].name == "alpha" && sub.nodes[1].supported, "alpha supported");
         expect(sub.nodes[1].password == "abc#def", "hash password kept");
         expect(sub.nodes[1].cipher == "aes-256-gcm", "cipher canonical");
         expect(sub.nodes[2].name == "numeric" && sub.nodes[2].password == "123456", "numeric password");
         expect(sub.nodes[2].port == 8443 && sub.nodes[2].cipher == "aes-128-gcm", "quoted port");
-        expect(sub.nodes[3].name == "other" && sub.nodes[3].reason == "暂不支持这种协议", "vmess reason");
+        expect(sub.nodes[3].name == "other" && sub.nodes[3].reason == "proxy_reason_protocol", "vmess reason");
     }
 }
 
@@ -126,7 +126,7 @@ void testAnchorDoesNotLeak() {
     Subscription sub;
     YamlError error;
     expect(!interpretSubscription(text, &sub, &error), "anchor rejected");
-    expect(error.message.find("锚点") != std::string::npos, "anchor category");
+    expect(error.message.find("proxy_err_yaml_anchor") != std::string::npos, "anchor category");
     expect(error.message.find("UNIQUEPASSWORD") == std::string::npos, "anchor hides source");
 }
 
@@ -159,7 +159,7 @@ void testShareList() {
     YamlError error;
     expect(!interpretSubscription(encoded, &sub, &error), "share list rejected");
     expect(error.message.find("ss://") == std::string::npos, "share list hides link");
-    expect(error.message.find("分享链接") != std::string::npos, "share list category");
+    expect(error.message.find("proxy_err_share_list") != std::string::npos, "share list category");
 }
 
 void testCommentAndStarPassword() {
@@ -388,7 +388,7 @@ void testAnytls() {
     expect(interpretSubscription(text, &sub, &error), "anytls yaml");
     expect(sub.nodes.size() == 3 && !sub.nodes[2].supported && sub.nodes[0].supported && sub.nodes[0].type == "anytls", "anytls selectable");
     expect(sub.nodes[0].sni == "cdn.example" && sub.nodes[0].alpn == "h2" && sub.nodes[0].insecure, "anytls fields");
-    expect(!sub.nodes[1].supported && sub.nodes[1].reason == "暂不能核验证书", "verify required");
+    expect(!sub.nodes[1].supported && sub.nodes[1].reason == "proxy_reason_cert", "verify required");
     expect(sub.rules.size() >= 4 && sub.rules[0].find("GROUP ") == 0, "group preface");
     std::string joined;
     for (size_t i = 0; i < sub.rules.size(); ++i) {
@@ -444,7 +444,7 @@ void testNoNodes() {
     Subscription sub;
     YamlError error;
     expect(!interpretSubscription("mixed-port: 7890\n", &sub, &error), "no proxies");
-    expect(error.message == "没有节点", "no proxies message");
+    expect(error.message == "proxy_err_no_nodes", "no proxies message");
 }
 
 void testDuplicate() {
@@ -455,7 +455,7 @@ void testDuplicate() {
     Subscription sub;
     YamlError error;
     expect(!interpretSubscription(text, &sub, &error), "duplicate rejected");
-    expect(error.message.find("重复") != std::string::npos, "duplicate category");
+    expect(error.message.find("proxy_err_dup_name") != std::string::npos, "duplicate category");
     expect(error.message.find("one") == std::string::npos && error.message.find("two") == std::string::npos,
            "duplicate hides passwords");
 }

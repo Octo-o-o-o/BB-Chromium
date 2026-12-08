@@ -18,6 +18,7 @@
 
 class QTimer;
 class DevTools;
+class I18n;
 
 class ProxyLaunchHook {
 public:
@@ -73,7 +74,7 @@ class Engine : public QObject {
     Q_PROPERTY(bool activeTabHome READ activeTabHome NOTIFY tabsChanged)
 
 public:
-    explicit Engine(bb::system::InvokeManager *invokeManager, QObject *parent = 0);
+    explicit Engine(bb::system::InvokeManager *invokeManager, I18n *i18n = 0, QObject *parent = 0);
     ~Engine();
 
     QString url() const { return m_url; }
@@ -226,8 +227,12 @@ private slots:
     void onFilePickerCanceled();
     void onFilePickerError(bb::cascades::pickers::FilePickerError::Type error);
     void onFilePickerClosed();
+    void onLanguageChanged();
 
 private:
+    QString trKey(const char *key) const;
+    QString trKey1(const char *key, const QString &a0) const;
+    QString acceptLanguageHeader() const;
     struct PendingTabSnapshot {
         bool valid;
         int newTabIndex;
@@ -315,6 +320,7 @@ private:
     QElapsedTimer m_scrollClock;
     QElapsedTimer m_downloadEmitClock;
     bb::system::InvokeManager *m_invokeManager;
+    I18n *m_i18n;
     QObject *m_view;
 
     QString m_pageScript;

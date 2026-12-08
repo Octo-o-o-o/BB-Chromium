@@ -21,9 +21,9 @@ bool failNode(YamlError* error, int line) {
         if (line > 0) {
             char number[16];
             std::sprintf(number, "%d", line);
-            error->message = std::string("第 ") + number + " 行：订阅格式无法解析";
+            error->message = std::string("proxy_err_line|") + number + "|proxy_err_parse";
         } else {
-            error->message = "订阅格式无法解析";
+            error->message = "proxy_err_parse";
         }
     }
     return false;
@@ -103,12 +103,12 @@ bool buildNodes(const YamlValue& root, Subscription* out, YamlError* error) {
     const YamlValue* proxies = findAny(root, "proxies", "Proxy");
     if (!proxies || proxies->type != YamlValue::kList) {
         if (error)
-            error->message = "没有节点";
+            error->message = "proxy_err_no_nodes";
         return false;
     }
     if (proxies->list.size() > 300) {
         if (error)
-            error->message = "节点过多";
+            error->message = "proxy_err_too_many_nodes";
         return false;
     }
     std::vector<ProxyNode> all;
@@ -123,9 +123,9 @@ bool buildNodes(const YamlValue& root, Subscription* out, YamlError* error) {
                 if (item.line > 0) {
                     char number[16];
                     std::sprintf(number, "%d", item.line);
-                    error->message = std::string("第 ") + number + " 行：节点缺少名称";
+                    error->message = std::string("proxy_err_line|") + number + "|proxy_err_missing_name";
                 } else {
-                    error->message = "节点缺少名称";
+                    error->message = "proxy_err_missing_name";
                 }
             }
             return false;
@@ -138,9 +138,9 @@ bool buildNodes(const YamlValue& root, Subscription* out, YamlError* error) {
                     if (item.line > 0) {
                         char number[16];
                         std::sprintf(number, "%d", item.line);
-                        error->message = std::string("第 ") + number + " 行：节点名称重复";
+                        error->message = std::string("proxy_err_line|") + number + "|proxy_err_dup_name";
                     } else {
-                        error->message = "节点名称重复";
+                        error->message = "proxy_err_dup_name";
                     }
                 }
                 return false;
@@ -172,28 +172,28 @@ bool buildNodes(const YamlValue& root, Subscription* out, YamlError* error) {
                          !trimCopy(protocol).empty() ||
                          (!trimCopy(network).empty() && !equalsFold(network, "tcp"));
         if (node.type.empty() || trimCopy(node.server).empty() || !portOk) {
-            node.reason = "节点字段不完整";
+            node.reason = "proxy_reason_incomplete";
         } else if (equalsFold(node.type, "anytls")) {
             if (transport)
-                node.reason = "暂不支持插件或非 TCP 传输";
+                node.reason = "proxy_reason_plugin_transport";
             else if (node.password.empty())
-                node.reason = "缺少密码";
+                node.reason = "proxy_reason_no_pass";
             else if (!node.insecure)
-                node.reason = "暂不能核验证书";
+                node.reason = "proxy_reason_cert";
             else {
                 node.supported = true;
                 node.type = "anytls";
             }
         } else if (!equalsFold(node.type, "ss")) {
-            node.reason = "暂不支持这种协议";
+            node.reason = "proxy_reason_protocol";
         } else if (transport) {
-            node.reason = "暂不支持插件";
+            node.reason = "proxy_reason_plugin";
         } else if (!equalsFold(node.cipher, "aes-128-gcm") &&
                    !equalsFold(node.cipher, "aes-256-gcm") &&
                    !equalsFold(node.cipher, "chacha20-ietf-poly1305")) {
-            node.reason = "暂不支持这种加密";
+            node.reason = "proxy_reason_cipher";
         } else if (node.password.empty()) {
-            node.reason = "缺少密码";
+            node.reason = "proxy_reason_no_pass";
         } else {
             node.supported = true;
             node.cipher = lower(node.cipher);
@@ -319,7 +319,7 @@ bool shareLinks(const std::string& text) {
 bool interpretParsed(const YamlValue& root, Subscription* out, YamlError* error) {
     if (!hasProxies(root)) {
         if (error)
-            error->message = "没有节点";
+            error->message = "proxy_err_no_nodes";
         return false;
     }
     return buildNodes(root, out, error);
@@ -455,7 +455,7 @@ bool interpretSubscription(const std::string& body, Subscription* out, YamlError
     }
     if (primary.message.empty() && !hasProxies(root)) {
         if (error)
-            error->message = "没有节点";
+            error->message = "proxy_err_no_nodes";
         return false;
     }
     std::string decoded;
@@ -466,7 +466,7 @@ bool interpretSubscription(const std::string& body, Subscription* out, YamlError
     }
     if (shareLinks(decoded)) {
         if (error)
-            error->message = "这是分享链接列表，不是 Clash YAML";
+            error->message = "proxy_err_share_list";
         return false;
     }
     YamlValue second;

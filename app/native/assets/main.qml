@@ -41,7 +41,7 @@ Page {
                              || historySheet.opened || bookmarkSheet.opened
                              || downloadSheet.opened || zoomSheet.opened
                              || clearSheet.opened || contextSheet.opened
-                             || proxySheet.opened
+                             || proxySheet.opened || langSheet.opened
     property bool showSuggestions: editing && (keyboardInset.softRow > 0
             ? addressFieldTop.text.length : addressField.text.length) > 0
     property bool pageCovered: sheetOpen || editing || dialogOpen || engine.nativeOverlayOpen
@@ -56,6 +56,45 @@ Page {
     property variant fgSub: Color.create(dark ? "#9aa0a6" : "#5f6368")
     property variant accent: Color.create("#2f6fed")
 
+    function t(key) {
+        var _rev = i18n.revision
+        return i18n.tr(key)
+    }
+    function t1(key, a0) {
+        var _rev = i18n.revision
+        return i18n.tr1(key, String(a0))
+    }
+    function t2(key, a0, a1) {
+        var _rev = i18n.revision
+        return i18n.tr2(key, String(a0), String(a1))
+    }
+    function currentLangLabel() {
+        var _rev = i18n.revision
+        var list = i18n.availableLanguages
+        for (var i = 0; i < list.length; i++) {
+            if (list[i].code === i18n.language)
+                return list[i].nativeName || list[i].code
+        }
+        return i18n.tr("lang_auto")
+    }
+    function reloadLangModel() {
+        langModel.clear()
+        var list = i18n.availableLanguages
+        var rows = []
+        for (var i = 0; i < list.length; i++) {
+            var item = list[i]
+            var active = (item.code === i18n.language)
+            rows.push({
+                code: item.code,
+                title: (active ? "✓ " : "") + item.nativeName,
+                subtitle: item.code === "auto" ? "" : (item.name + " (" + item.code + ")"),
+                active: active
+            })
+        }
+        if (rows.length > 0)
+            langModel.append(rows)
+    }
+
     function iconSrc(name) {
         return "asset:///icons/" + name + (root.dark ? "_dark.png" : ".png")
     }
@@ -64,7 +103,7 @@ Page {
         if (root.noticeText.length > 0)
             return root.noticeText
         if (!root.browsing)
-            return "搜索或输入网址"
+            return root.t("address_placeholder")
         if (engine.title && engine.title.length > 0)
             return engine.title
         var host = Address.displayHost(engine.url)
@@ -97,24 +136,24 @@ Page {
             return root.ctxText.length > 0 ? (root.ctxText + "\n" + linkClip) : linkClip
         }
         if (root.ctxMedia.length > 0) {
-            var prefix = (root.ctxMediaKind === "audio") ? "音频：" : "视频："
+            var prefix = (root.ctxMediaKind === "audio") ? root.t("ctx_audio_prefix") : root.t("ctx_video_prefix")
             if (root.ctxMedia === "__bb_big_media__" || root.ctxMedia === "__bb_big_data__")
-                return prefix + "内嵌媒体（较大数据）"
+                return prefix + root.t("ctx_embedded_media_big")
             if (root.ctxMedia.indexOf("data:") === 0)
-                return prefix + "内嵌媒体 (" + root.ctxMedia.slice(0, 48).split(",")[0] + ")"
+                return prefix + root.t1("ctx_embedded_media_fmt", root.ctxMedia.slice(0, 48).split(",")[0])
             if (root.ctxMedia.indexOf("blob:") === 0)
-                return prefix + "流媒体 / 临时媒体源"
+                return prefix + root.t("ctx_stream_or_temp")
             return prefix + (root.ctxMedia.length > 160 ? (root.ctxMedia.slice(0, 160) + "…") : root.ctxMedia)
         }
         if (root.ctxImage.length > 0) {
             if (root.ctxImage === "__bb_big_data__")
-                return "内嵌图片（较大数据）"
+                return root.t("ctx_embedded_img_big")
             if (root.ctxImage.indexOf("data:") === 0) {
                 var head = root.ctxImage.slice(0, 48).split(",")[0]
-                return "内嵌图片 (" + head + ")"
+                return root.t1("ctx_embedded_img_fmt", head)
             }
             if (root.ctxImage.indexOf("blob:") === 0)
-                return "页面临时图片 (blob)"
+                return root.t("ctx_temp_blob_img")
             return root.ctxImage.length > 160 ? (root.ctxImage.slice(0, 160) + "…") : root.ctxImage
         }
         return ""
@@ -225,6 +264,7 @@ Page {
         clearSheet.close()
         contextSheet.close()
         proxySheet.close()
+        langSheet.close()
     }
 
     function reloadProxyModel() {
@@ -270,13 +310,13 @@ Page {
         if (classified.action === "navigate") {
             rows.push({
                 kind: "go",
-                title: "前往 " + trimmed,
+                title: root.t1("suggest_go", trimmed),
                 url: classified.url
             })
         }
         rows.push({
             kind: "search",
-            title: "使用 " + engine.searchLabel + " 搜索 “" + trimmed + "”",
+            title: root.t2("suggest_search", engine.searchLabel, trimmed),
             url: engine.searchUrlBase + encodeURIComponent(trimmed)
         })
         var matches = engine.suggest(trimmed)
@@ -305,10 +345,10 @@ Page {
             }
         } else {
             rows = [
-                { title: "百度", url: "https://m.baidu.com" },
-                { title: "必应", url: "https://www.bing.com" },
-                { title: "维基百科", url: "https://zh.m.wikipedia.org" },
-                { title: "GitHub", url: "https://github.com" }
+                { title: root.t("shortcut_1_title"), url: root.t("shortcut_1_url") },
+                { title: root.t("shortcut_2_title"), url: root.t("shortcut_2_url") },
+                { title: root.t("shortcut_3_title"), url: root.t("shortcut_3_url") },
+                { title: root.t("shortcut_4_title"), url: root.t("shortcut_4_url") }
             ]
         }
         startModel.append(rows)
@@ -321,11 +361,11 @@ Page {
         for (var i = 0; i < list.length; i++) {
             var t = list[i]
             var active = (i === engine.activeTabIndex)
-            var name = t.title && t.title.length > 0 ? t.title : (t.isHome ? "起始页" : t.url)
+            var name = t.title && t.title.length > 0 ? t.title : (t.isHome ? root.t("home_tab_title") : t.url)
             rows.push({
                 index: i,
                 title: (active ? "● " : "") + name,
-                url: t.isHome ? "起始页" : (t.url || ""),
+                url: t.isHome ? root.t("home_tab_title") : (t.url || ""),
                 active: active
             })
         }
@@ -382,9 +422,9 @@ Page {
                     ? (Math.min(100, Math.floor(100 * d.received / d.total)) + "%")
                     : formatBytes(d.received)
             } else if (st === "canceled") {
-                statusText = "已取消"
+                statusText = root.t("download_status_canceled")
             } else {
-                statusText = "失败"
+                statusText = root.t("download_status_failed")
             }
             rows.push({
                 id: d.id || d.guid || "",
@@ -620,7 +660,7 @@ Page {
                             }
                         ]
                         Label {
-                            text: "搜索或输入网址"
+                            text: root.t("address_placeholder")
                             verticalAlignment: VerticalAlignment.Center
                             textStyle.fontSize: FontSize.Small
                             textStyle.color: root.fgSub
@@ -650,7 +690,7 @@ Page {
                 }
 
                 Label {
-                    text: engine.bookmarkCount > 0 ? "常用书签" : "快速访问"
+                    text: engine.bookmarkCount > 0 ? root.t("shortcut_heading_bookmarks") : root.t("shortcut_heading_quick")
                     textStyle.fontSize: FontSize.XSmall
                     textStyle.color: root.fgSub
                     bottomMargin: 8
@@ -689,9 +729,9 @@ Page {
 
                 Label {
                     horizontalAlignment: HorizontalAlignment.Center
-                    text: engine.engineState == "starting" ? "正在启动 Chrome 内核…"
-                        : engine.engineState == "failed" ? "Chrome 内核启动失败"
-                        : "Chrome 内核已停止"
+                    text: engine.engineState == "starting" ? root.t("engine_starting")
+                        : engine.engineState == "failed" ? root.t("engine_failed")
+                        : root.t("engine_stopped")
                     textStyle.color: root.fgSub
                     textFormat: TextFormat.Plain
                 }
@@ -699,7 +739,7 @@ Page {
                     visible: engine.engineState == "failed" || engine.engineState == "stopped"
                     topMargin: 20
                     horizontalAlignment: HorizontalAlignment.Center
-                    text: "重新启动内核"
+                    text: root.t("btn_restart_engine")
                     onClicked: engine.restartEngine()
                 }
             }
@@ -750,7 +790,7 @@ Page {
                     Button {
                         visible: (keyboardInset.softRow > 0 ? addressFieldTop.text.length
                                 : addressField.text.length) > 0
-                        text: "清空"
+                        text: root.t("btn_clear")
                         minWidth: 0
                         rightMargin: 8
                         layoutProperties: StackLayoutProperties { spaceQuota: 1 }
@@ -762,7 +802,7 @@ Page {
                         }
                     }
                     Button {
-                        text: "粘贴前往"
+                        text: root.t("btn_paste_go")
                         minWidth: 0
                         rightMargin: 8
                         layoutProperties: StackLayoutProperties { spaceQuota: 1 }
@@ -771,23 +811,23 @@ Page {
                             if (clip && clip.length > 0)
                                 root.go(clip)
                             else
-                                root.showToast("剪贴板为空")
+                                root.showToast(root.t("toast_clipboard_empty"))
                         }
                     }
                     Button {
                         visible: root.browsing
-                        text: "复制"
+                        text: root.t("btn_copy")
                         minWidth: 0
                         rightMargin: 8
                         layoutProperties: StackLayoutProperties { spaceQuota: 1 }
                         onClicked: {
                             host.copyText(engine.url)
                             root.endEdit()
-                            root.showToast("已复制网址")
+                            root.showToast(root.t("toast_url_copied"))
                         }
                     }
                     Button {
-                        text: "取消"
+                        text: root.t("btn_cancel")
                         minWidth: 0
                         layoutProperties: StackLayoutProperties { spaceQuota: 1 }
                         onClicked: root.endEdit()
@@ -816,7 +856,7 @@ Page {
                         TextField {
                             id: addressFieldTop
                             horizontalAlignment: HorizontalAlignment.Fill
-                            hintText: "搜索或输入网址"
+                            hintText: root.t("address_placeholder")
                             backgroundVisible: false
                             clearButtonVisible: true
                             inputMode: TextFieldInputMode.Default
@@ -853,7 +893,7 @@ Page {
                     layout: StackLayout {}
 
                     Label {
-                        text: "输入网址或使用 " + engine.searchLabel + " 搜索"
+                        text: root.t1("address_hint_with_search", engine.searchLabel)
                         textStyle.fontSize: FontSize.Small
                         textStyle.color: root.fgSub
                         textFormat: TextFormat.Plain
@@ -896,9 +936,9 @@ Page {
                           : Color.create("#18864b")
                 layout: DockLayout {}
                 Label {
-                    text: proxy.mode == "global" ? "全局"
-                        : proxy.mode == "direct" ? "直连"
-                        : "规则"
+                    text: proxy.mode == "global" ? root.t("proxy_mode_global_short")
+                        : proxy.mode == "direct" ? root.t("proxy_mode_direct_short")
+                        : root.t("proxy_mode_rule_short")
                     verticalAlignment: VerticalAlignment.Center
                     horizontalAlignment: HorizontalAlignment.Center
                     textStyle.fontSize: FontSize.XSmall
@@ -997,7 +1037,7 @@ Page {
                         TextField {
                             id: addressField
                             visible: root.editing && keyboardInset.softRow <= 0
-                            hintText: "搜索或输入网址"
+                            hintText: root.t("address_placeholder")
                             backgroundVisible: false
                             clearButtonVisible: true
                             inputMode: TextFieldInputMode.Default
@@ -1146,7 +1186,7 @@ Page {
                         }
                     ]
                     Label {
-                        text: "退出全屏"
+                        text: root.t("btn_exit_fullscreen")
                         horizontalAlignment: HorizontalAlignment.Center
                         verticalAlignment: VerticalAlignment.Center
                         textStyle.fontSize: FontSize.Small
@@ -1171,7 +1211,7 @@ Page {
                         }
                     ]
                     Label {
-                        text: "系统播放器打开"
+                        text: root.t("btn_open_player")
                         horizontalAlignment: HorizontalAlignment.Center
                         verticalAlignment: VerticalAlignment.Center
                         textStyle.fontSize: FontSize.Small
@@ -1201,7 +1241,7 @@ Page {
                     TextField {
                         id: findField
                         layoutProperties: StackLayoutProperties { spaceQuota: 1 }
-                        hintText: "页内查找"
+                        hintText: root.t("find_hint")
                         backgroundVisible: false
                         textStyle.color: root.fgMain
                         verticalAlignment: VerticalAlignment.Center
@@ -1274,8 +1314,8 @@ Page {
         },
         SystemDialog {
             id: confirmDialog
-            confirmButton.label: "确定"
-            cancelButton.label: "取消"
+            confirmButton.label: root.t("btn_ok")
+            cancelButton.label: root.t("btn_cancel")
             onFinished: {
                 root.dialogOpen = false
                 var act = root.pendingConfirm
@@ -1297,9 +1337,9 @@ Page {
         },
         SystemDialog {
             id: jsAlertDialog
-            title: "网页提示"
-            confirmButton.label: "确定"
-            cancelButton.label: "取消"
+            title: root.t("js_alert_title")
+            confirmButton.label: root.t("btn_ok")
+            cancelButton.label: root.t("btn_cancel")
             onFinished: {
                 root.dialogOpen = false
                 engine.handleJsDialog(value == SystemUiResult.ConfirmButtonSelection)
@@ -1308,9 +1348,9 @@ Page {
         },
         SystemPrompt {
             id: jsPromptDialog
-            title: "网页输入"
-            confirmButton.label: "确定"
-            cancelButton.label: "取消"
+            title: root.t("js_prompt_title")
+            confirmButton.label: root.t("btn_ok")
+            cancelButton.label: root.t("btn_cancel")
             onFinished: {
                 root.dialogOpen = false
                 engine.handleJsDialog(
@@ -1326,8 +1366,8 @@ Page {
             onClosed: root.syncPageInput()
             Page {
                 titleBar: TitleBar {
-                    title: "BB-Chromium 工具箱"
-                    dismissAction: ActionItem { title: "关闭"; onTriggered: menuSheet.close() }
+                    title: root.t("menu_title")
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: menuSheet.close() }
                 }
                 ScrollView {
                     Container {
@@ -1337,7 +1377,7 @@ Page {
                         bottomPadding: 24
 
                         Button {
-                            text: engine.bookmarked ? "★ 取消书签" : "☆ 加入书签"
+                            text: engine.bookmarked ? root.t("menu_remove_bookmark") : root.t("menu_add_bookmark")
                             enabled: root.browsing
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
@@ -1346,7 +1386,7 @@ Page {
                             }
                         }
                         Button {
-                            text: "书签 (" + engine.bookmarkCount + ")"
+                            text: root.t1("menu_bookmarks_count", engine.bookmarkCount)
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 menuSheet.close()
@@ -1355,7 +1395,7 @@ Page {
                             }
                         }
                         Button {
-                            text: "历史记录 (" + engine.visitCount + ")"
+                            text: root.t1("menu_history_count", engine.visitCount)
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 menuSheet.close()
@@ -1365,7 +1405,7 @@ Page {
                             }
                         }
                         Button {
-                            text: "下载管理 (" + engine.downloadCount + ")"
+                            text: root.t1("menu_downloads_count", engine.downloadCount)
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 menuSheet.close()
@@ -1386,7 +1426,7 @@ Page {
                             }
                         }
                         Button {
-                            text: "搜索引擎：" + engine.searchLabel
+                            text: root.t1("menu_search_engine", engine.searchLabel)
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 menuSheet.close()
@@ -1394,7 +1434,16 @@ Page {
                             }
                         }
                         Button {
-                            text: "页内查找"
+                            text: root.t1("menu_language", root.currentLangLabel())
+                            horizontalAlignment: HorizontalAlignment.Fill
+                            onClicked: {
+                                menuSheet.close()
+                                root.reloadLangModel()
+                                langSheet.open()
+                            }
+                        }
+                        Button {
+                            text: root.t("menu_find")
                             enabled: root.browsing && engine.engineState == "ready"
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
@@ -1404,7 +1453,7 @@ Page {
                             }
                         }
                         Button {
-                            text: engine.nightMode ? "夜间模式：开" : "夜间模式：关"
+                            text: engine.nightMode ? root.t("menu_night_on") : root.t("menu_night_off")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 engine.setNightMode(!engine.nightMode)
@@ -1412,7 +1461,7 @@ Page {
                             }
                         }
                         Button {
-                            text: engine.desktop ? "网页模式：电脑版" : "网页模式：手机版"
+                            text: engine.desktop ? root.t("menu_desktop_on") : root.t("menu_desktop_off")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 engine.setDesktop(!engine.desktop)
@@ -1420,7 +1469,7 @@ Page {
                             }
                         }
                         Button {
-                            text: "页面缩放：" + engine.zoom + "%"
+                            text: root.t1("menu_zoom", engine.zoom)
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 menuSheet.close()
@@ -1428,7 +1477,7 @@ Page {
                             }
                         }
                         Button {
-                            text: engine.noImages ? "无图省流：开" : "无图省流：关"
+                            text: engine.noImages ? root.t("menu_noimages_on") : root.t("menu_noimages_off")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 engine.setNoImages(!engine.noImages)
@@ -1436,17 +1485,17 @@ Page {
                             }
                         }
                         Button {
-                            text: "复制网址"
+                            text: root.t("menu_copy_url")
                             enabled: root.browsing
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 host.copyText(engine.url)
                                 menuSheet.close()
-                                root.showToast("已复制网址")
+                                root.showToast(root.t("toast_url_copied"))
                             }
                         }
                         Button {
-                            text: "分享网址"
+                            text: root.t("menu_share_url")
                             enabled: root.browsing
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
@@ -1455,7 +1504,7 @@ Page {
                             }
                         }
                         Button {
-                            text: "返回起始页"
+                            text: root.t("menu_go_home")
                             enabled: root.browsing
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
@@ -1465,7 +1514,7 @@ Page {
                             }
                         }
                         Button {
-                            text: "清除浏览数据"
+                            text: root.t("menu_clear_data")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 menuSheet.close()
@@ -1473,7 +1522,7 @@ Page {
                             }
                         }
                         Button {
-                            text: engine.verifyCerts ? "HTTPS 证书校验：开" : "HTTPS 证书校验：关"
+                            text: engine.verifyCerts ? root.t("menu_certs_on") : root.t("menu_certs_off")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 engine.setVerifyCerts(!engine.verifyCerts)
@@ -1481,7 +1530,7 @@ Page {
                             }
                         }
                         Button {
-                            text: "重启 Chrome 内核"
+                            text: root.t("menu_restart_engine")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 menuSheet.close()
@@ -1491,7 +1540,7 @@ Page {
                         Label {
                             topMargin: 14
                             horizontalAlignment: HorizontalAlignment.Center
-                            text: "BB-Chromium 2.0 · Chromium 120"
+                            text: root.t("menu_about_version")
                             textStyle.fontSize: FontSize.XSmall
                             textStyle.color: root.fgSub
                             textFormat: TextFormat.Plain
@@ -1507,10 +1556,10 @@ Page {
             onClosed: root.syncPageInput()
             Page {
                 titleBar: TitleBar {
-                    title: "标签页 (" + engine.tabCount + ")"
-                    dismissAction: ActionItem { title: "关闭"; onTriggered: tabsSheet.close() }
+                    title: root.t1("tabs_title_count", engine.tabCount)
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: tabsSheet.close() }
                     acceptAction: ActionItem {
-                        title: "新建"
+                        title: root.t("btn_new")
                         onTriggered: {
                             tabsSheet.close()
                             root.clearFindUi()
@@ -1543,7 +1592,7 @@ Page {
                                         ActionSet {
                                             title: ListItemData.title
                                             DeleteActionItem {
-                                                title: "关闭此标签页"
+                                                title: root.t("tabs_close_one")
                                                 onTriggered: tabRow.ListItem.view.closeOne(ListItemData.index)
                                             }
                                         }
@@ -1567,11 +1616,11 @@ Page {
                         topPadding: 8
                         bottomPadding: 12
                         Button {
-                            text: "关闭全部标签页"
+                            text: root.t("tabs_close_all")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 tabsSheet.close()
-                                root.askConfirm("closeAllTabs", "关闭全部标签页", "确定关闭全部标签页并返回起始页吗？")
+                                root.askConfirm("closeAllTabs", root.t("tabs_close_all"), root.t("tabs_close_all_confirm"))
                             }
                         }
                     }
@@ -1585,35 +1634,35 @@ Page {
             onClosed: root.syncPageInput()
             Page {
                 titleBar: TitleBar {
-                    title: "搜索引擎"
-                    dismissAction: ActionItem { title: "关闭"; onTriggered: searchSheet.close() }
+                    title: root.t("search_sheet_title")
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: searchSheet.close() }
                 }
                 Container {
                     leftPadding: 24
                     rightPadding: 24
                     topPadding: 16
                     Button {
-                        text: (engine.searchEngine == "baidu" ? "✓ " : "") + "百度"
+                        text: (engine.searchEngine == "baidu" ? "✓ " : "") + root.t("search_baidu")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: { engine.setSearchEngine("baidu"); searchSheet.close() }
                     }
                     Button {
-                        text: (engine.searchEngine == "bing" ? "✓ " : "") + "必应"
+                        text: (engine.searchEngine == "bing" ? "✓ " : "") + root.t("search_bing")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: { engine.setSearchEngine("bing"); searchSheet.close() }
                     }
                     Button {
-                        text: (engine.searchEngine == "google" ? "✓ " : "") + "Google"
+                        text: (engine.searchEngine == "google" ? "✓ " : "") + root.t("search_google")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: { engine.setSearchEngine("google"); searchSheet.close() }
                     }
                     Button {
-                        text: (engine.searchEngine == "sogou" ? "✓ " : "") + "搜狗"
+                        text: (engine.searchEngine == "sogou" ? "✓ " : "") + root.t("search_sogou")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: { engine.setSearchEngine("sogou"); searchSheet.close() }
                     }
                     Button {
-                        text: (engine.searchEngine == "duck" ? "✓ " : "") + "DuckDuckGo"
+                        text: (engine.searchEngine == "duck" ? "✓ " : "") + root.t("search_duck")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: { engine.setSearchEngine("duck"); searchSheet.close() }
                     }
@@ -1627,8 +1676,8 @@ Page {
             onClosed: root.syncPageInput()
             Page {
                 titleBar: TitleBar {
-                    title: "页面缩放"
-                    dismissAction: ActionItem { title: "关闭"; onTriggered: zoomSheet.close() }
+                    title: root.t("zoom_sheet_title")
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: zoomSheet.close() }
                 }
                 Container {
                     leftPadding: 24
@@ -1636,10 +1685,43 @@ Page {
                     topPadding: 16
                     Button { text: (engine.zoom == 80 ? "✓ " : "") + "80%"; horizontalAlignment: HorizontalAlignment.Fill; onClicked: { engine.setZoom(80); zoomSheet.close() } }
                     Button { text: (engine.zoom == 90 ? "✓ " : "") + "90%"; horizontalAlignment: HorizontalAlignment.Fill; onClicked: { engine.setZoom(90); zoomSheet.close() } }
-                    Button { text: (engine.zoom == 100 ? "✓ " : "") + "100%（默认）"; horizontalAlignment: HorizontalAlignment.Fill; onClicked: { engine.setZoom(100); zoomSheet.close() } }
+                    Button { text: (engine.zoom == 100 ? "✓ " : "") + root.t("zoom_default_100"); horizontalAlignment: HorizontalAlignment.Fill; onClicked: { engine.setZoom(100); zoomSheet.close() } }
                     Button { text: (engine.zoom == 110 ? "✓ " : "") + "110%"; horizontalAlignment: HorizontalAlignment.Fill; onClicked: { engine.setZoom(110); zoomSheet.close() } }
                     Button { text: (engine.zoom == 125 ? "✓ " : "") + "125%"; horizontalAlignment: HorizontalAlignment.Fill; onClicked: { engine.setZoom(125); zoomSheet.close() } }
                     Button { text: (engine.zoom == 150 ? "✓ " : "") + "150%"; horizontalAlignment: HorizontalAlignment.Fill; onClicked: { engine.setZoom(150); zoomSheet.close() } }
+                }
+            }
+        },
+
+        Sheet {
+            id: langSheet
+            onClosed: root.syncPageInput()
+            Page {
+                titleBar: TitleBar {
+                    title: root.t("lang_title")
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: langSheet.close() }
+                }
+                Container {
+                    layout: DockLayout {}
+                    ListView {
+                        dataModel: ArrayDataModel { id: langModel }
+                        listItemComponents: [
+                            ListItemComponent {
+                                StandardListItem {
+                                    title: ListItemData.title
+                                    description: ListItemData.subtitle
+                                }
+                            }
+                        ]
+                        onTriggered: {
+                            var row = dataModel.data(indexPath)
+                            if (row && row.code) {
+                                i18n.setLanguage(row.code)
+                                langSheet.close()
+                                root.showToast(root.t1("toast_lang_changed", root.currentLangLabel()))
+                            }
+                        }
+                    }
                 }
             }
         },
@@ -1652,8 +1734,8 @@ Page {
             }
             Page {
                 titleBar: TitleBar {
-                    title: "代理"
-                    dismissAction: ActionItem { title: "关闭"; onTriggered: proxySheet.close() }
+                    title: root.t("proxy_sheet_title")
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: proxySheet.close() }
                 }
                 ScrollView {
                     bottomMargin: root.keyboardOverlap
@@ -1664,37 +1746,37 @@ Page {
                     topPadding: 16
                     bottomPadding: 24
                     Button {
-                        text: proxy.enabled ? "关闭代理" : "打开代理"
+                        text: proxy.enabled ? root.t("proxy_toggle_off") : root.t("proxy_toggle_on")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: proxy.setEnabled(!proxy.enabled)
                     }
                     Button {
-                        text: proxy.mode == "global" ? "✓ 全局" : "全局"
+                        text: (proxy.mode == "global" ? "✓ " : "") + root.t("proxy_opt_global")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: proxy.setMode("global")
                     }
                     Button {
-                        text: proxy.mode == "rule" ? "✓ 代理" : "代理"
+                        text: (proxy.mode == "rule" ? "✓ " : "") + root.t("proxy_opt_rule")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: proxy.setMode("rule")
                     }
                     Button {
-                        text: proxy.mode == "direct" ? "✓ 直连" : "直连"
+                        text: (proxy.mode == "direct" ? "✓ " : "") + root.t("proxy_opt_direct")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: proxy.setMode("direct")
                     }
                     TextArea {
                         id: rulesField
-                        hintText: "每行一条：DOMAIN-SUFFIX,google.com,PROXY"
+                        hintText: root.t("proxy_rules_hint")
                         preferredHeight: 220
                     }
                     Button {
-                        text: "保存规则"
+                        text: root.t("proxy_btn_save_rules")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: proxy.setRulesText(rulesField.text)
                     }
                     Button {
-                        text: "恢复订阅规则"
+                        text: root.t("proxy_btn_reset_rules")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: {
                             proxy.resetSubscriptionRules()
@@ -1703,10 +1785,10 @@ Page {
                     }
                     TextField {
                         id: proxyUrlField
-                        hintText: "Clash 订阅地址"
+                        hintText: root.t("proxy_url_hint")
                     }
                     Button {
-                        text: "更新订阅"
+                        text: root.t("proxy_btn_update")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: {
                             proxy.setSubscriptionUrl(proxyUrlField.text)
@@ -1762,14 +1844,14 @@ Page {
             onClosed: root.syncPageInput()
             Page {
                 titleBar: TitleBar {
-                    title: "书签"
-                    dismissAction: ActionItem { title: "关闭"; onTriggered: bookmarkSheet.close() }
+                    title: root.t("bookmarks_title")
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: bookmarkSheet.close() }
                 }
                 Container {
                     layout: DockLayout {}
                     Label {
                         visible: root.bookmarkCount === 0
-                        text: "还没有书签。浏览网页时点菜单“加入书签”。"
+                        text: root.t("bookmarks_empty")
                         multiline: true
                         horizontalAlignment: HorizontalAlignment.Center
                         verticalAlignment: VerticalAlignment.Center
@@ -1785,7 +1867,7 @@ Page {
                         }
                         function copyLink(url) {
                             host.copyText(url)
-                            root.showToast("已复制链接")
+                            root.showToast(root.t("toast_link_copied"))
                         }
                         function removeItem(url) {
                             engine.removeBookmark(url)
@@ -1802,15 +1884,15 @@ Page {
                                         ActionSet {
                                             title: ListItemData.title
                                             ActionItem {
-                                                title: "新标签页打开"
+                                                title: root.t("action_open_new_tab")
                                                 onTriggered: bmRow.ListItem.view.openInNewTab(ListItemData.url)
                                             }
                                             ActionItem {
-                                                title: "复制链接"
+                                                title: root.t("action_copy_link")
                                                 onTriggered: bmRow.ListItem.view.copyLink(ListItemData.url)
                                             }
                                             DeleteActionItem {
-                                                title: "删除书签"
+                                                title: root.t("action_delete_bookmark")
                                                 onTriggered: bmRow.ListItem.view.removeItem(ListItemData.url)
                                             }
                                         }
@@ -1834,13 +1916,13 @@ Page {
             onClosed: root.syncPageInput()
             Page {
                 titleBar: TitleBar {
-                    title: "历史记录"
-                    dismissAction: ActionItem { title: "关闭"; onTriggered: historySheet.close() }
+                    title: root.t("history_title")
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: historySheet.close() }
                     acceptAction: ActionItem {
-                        title: "清空"
+                        title: root.t("btn_clear")
                         onTriggered: {
                             if (engine.visitCount > 0)
-                                root.askConfirm("clearVisits", "清空历史记录", "确定要清空全部浏览历史吗？")
+                                root.askConfirm("clearVisits", root.t("history_clear_title"), root.t("history_clear_confirm"))
                         }
                     }
                 }
@@ -1857,7 +1939,7 @@ Page {
                         bottomPadding: 10
                         TextField {
                             id: historyFilter
-                            hintText: "搜索历史记录"
+                            hintText: root.t("history_search_hint")
                             clearButtonVisible: true
                             onTextChanging: root.reloadHistoryModel(text)
                         }
@@ -1868,7 +1950,7 @@ Page {
                         layout: DockLayout {}
                         Label {
                             visible: root.historyCount === 0
-                            text: "没有历史记录"
+                            text: root.t("history_empty")
                             horizontalAlignment: HorizontalAlignment.Center
                             verticalAlignment: VerticalAlignment.Center
                         }
@@ -1882,7 +1964,7 @@ Page {
                             }
                             function copyLink(url) {
                                 host.copyText(url)
-                                root.showToast("已复制链接")
+                                root.showToast(root.t("toast_link_copied"))
                             }
                             function removeItem(url) {
                                 engine.removeVisit(url)
@@ -1899,15 +1981,15 @@ Page {
                                             ActionSet {
                                                 title: ListItemData.title
                                                 ActionItem {
-                                                    title: "新标签页打开"
+                                                    title: root.t("action_open_new_tab")
                                                     onTriggered: histRow.ListItem.view.openInNewTab(ListItemData.url)
                                                 }
                                                 ActionItem {
-                                                    title: "复制链接"
+                                                    title: root.t("action_copy_link")
                                                     onTriggered: histRow.ListItem.view.copyLink(ListItemData.url)
                                                 }
                                                 DeleteActionItem {
-                                                    title: "删除此条记录"
+                                                    title: root.t("action_delete_history_item")
                                                     onTriggered: histRow.ListItem.view.removeItem(ListItemData.url)
                                                 }
                                             }
@@ -1932,10 +2014,10 @@ Page {
             onClosed: root.syncPageInput()
             Page {
                 titleBar: TitleBar {
-                    title: "下载管理"
-                    dismissAction: ActionItem { title: "关闭"; onTriggered: downloadSheet.close() }
+                    title: root.t("downloads_title")
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: downloadSheet.close() }
                     acceptAction: ActionItem {
-                        title: "清除已完成"
+                        title: root.t("downloads_clear_finished")
                         onTriggered: engine.clearFinishedDownloads()
                     }
                 }
@@ -1948,7 +2030,7 @@ Page {
                         leftMargin: 16
                         topMargin: 10
                         bottomMargin: 8
-                        text: "保存目录：" + engine.downloadFolder
+                        text: root.t1("downloads_folder_fmt", engine.downloadFolder)
                         textStyle.fontSize: FontSize.XSmall
                         textStyle.color: root.fgSub
                         textFormat: TextFormat.Plain
@@ -1959,7 +2041,7 @@ Page {
                         layout: DockLayout {}
                         Label {
                             visible: root.downloadCount === 0
-                            text: "还没有下载记录。\n点击网页下载链接，或长按图片、音视频、链接可保存。"
+                            text: root.t("downloads_empty")
                             multiline: true
                             horizontalAlignment: HorizontalAlignment.Center
                             verticalAlignment: VerticalAlignment.Center
@@ -1982,7 +2064,7 @@ Page {
                             }
                             function copyLink(url) {
                                 host.copyText(url)
-                                root.showToast("已复制下载链接")
+                                root.showToast(root.t("toast_download_url_copied"))
                             }
 
                             listItemComponents: [
@@ -1996,12 +2078,12 @@ Page {
                                             ActionSet {
                                                 title: ListItemData.filename
                                                 ActionItem {
-                                                    title: "打开文件"
+                                                    title: root.t("action_open_file")
                                                     enabled: !!ListItemData && ListItemData.state == "completed"
                                                     onTriggered: dlRow.ListItem.view.openItem(ListItemData.id)
                                                 }
                                                 ActionItem {
-                                                    title: "重试下载"
+                                                    title: root.t("action_retry_download")
                                                     enabled: !!ListItemData
                                                              && (ListItemData.state == "failed" || ListItemData.state == "canceled")
                                                              && !!ListItemData.url
@@ -2010,23 +2092,23 @@ Page {
                                                     onTriggered: dlRow.ListItem.view.retryItem(ListItemData.id)
                                                 }
                                                 ActionItem {
-                                                    title: "取消下载"
+                                                    title: root.t("action_cancel_download")
                                                     enabled: !!ListItemData && ListItemData.state == "inProgress"
                                                     onTriggered: dlRow.ListItem.view.cancelItem(ListItemData.id)
                                                 }
                                                 ActionItem {
-                                                    title: "复制下载链接"
+                                                    title: root.t("action_copy_download_url")
                                                     enabled: !!ListItemData && !!ListItemData.url
                                                              && (ListItemData.url.indexOf("http://") === 0
                                                                  || ListItemData.url.indexOf("https://") === 0)
                                                     onTriggered: dlRow.ListItem.view.copyLink(ListItemData.url)
                                                 }
                                                 ActionItem {
-                                                    title: "仅移除记录"
+                                                    title: root.t("action_remove_record")
                                                     onTriggered: dlRow.ListItem.view.deleteItem(ListItemData.id, false)
                                                 }
                                                 DeleteActionItem {
-                                                    title: "删除文件和记录"
+                                                    title: root.t("action_delete_file_and_record")
                                                     onTriggered: dlRow.ListItem.view.deleteItem(ListItemData.id, true)
                                                 }
                                             }
@@ -2051,37 +2133,37 @@ Page {
             onClosed: root.syncPageInput()
             Page {
                 titleBar: TitleBar {
-                    title: "清除浏览数据"
-                    dismissAction: ActionItem { title: "关闭"; onTriggered: clearSheet.close() }
+                    title: root.t("clear_title")
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: clearSheet.close() }
                 }
                 Container {
                     leftPadding: 24
                     rightPadding: 24
                     topPadding: 16
                     Button {
-                        text: "清除网页缓存"
+                        text: root.t("clear_cache")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: { engine.clearCache(); clearSheet.close() }
                     }
                     Button {
-                        text: "清除 Cookie（退出网站登录）"
+                        text: root.t("clear_cookies")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: { engine.clearCookies(); clearSheet.close() }
                     }
                     Button {
-                        text: "清空历史记录"
+                        text: root.t("history_clear_title")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: {
                             clearSheet.close()
-                            root.askConfirm("clearVisits", "清空历史记录", "确定要清空全部浏览历史吗？")
+                            root.askConfirm("clearVisits", root.t("history_clear_title"), root.t("history_clear_confirm"))
                         }
                     }
                     Button {
-                        text: "全部清除（缓存 + Cookie + 历史）"
+                        text: root.t("clear_all_btn")
                         horizontalAlignment: HorizontalAlignment.Fill
                         onClicked: {
                             clearSheet.close()
-                            root.askConfirm("clearAllData", "全部清除", "将清除网页缓存、网站登录 Cookie 和全部浏览历史，确定继续吗？")
+                            root.askConfirm("clearAllData", root.t("clear_all_title"), root.t("clear_all_confirm"))
                         }
                     }
                 }
@@ -2094,8 +2176,8 @@ Page {
             onClosed: root.syncPageInput()
             Page {
                 titleBar: TitleBar {
-                    title: "页面操作"
-                    dismissAction: ActionItem { title: "关闭"; onTriggered: contextSheet.close() }
+                    title: root.t("ctx_title")
+                    dismissAction: ActionItem { title: root.t("btn_close"); onTriggered: contextSheet.close() }
                 }
                 ScrollView {
                     Container {
@@ -2113,7 +2195,7 @@ Page {
                         }
                         Button {
                             visible: root.ctxLink.length > 0
-                            text: "打开链接"
+                            text: root.t("ctx_open_link")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 if (root.isHttpUrl(root.ctxLink)) {
@@ -2126,7 +2208,7 @@ Page {
                         }
                         Button {
                             visible: root.isHttpUrl(root.ctxLink)
-                            text: "在新标签页打开"
+                            text: root.t("ctx_open_new_tab")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 contextSheet.close()
@@ -2136,7 +2218,7 @@ Page {
                         }
                         Button {
                             visible: root.isHttpUrl(root.ctxLink)
-                            text: "下载链接"
+                            text: root.t("ctx_download_link")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 contextSheet.close()
@@ -2145,27 +2227,27 @@ Page {
                         }
                         Button {
                             visible: root.ctxLink.length > 0
-                            text: "复制链接地址"
+                            text: root.t("ctx_copy_link_addr")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 host.copyText(root.ctxLink)
                                 contextSheet.close()
-                                root.showToast("已复制链接")
+                                root.showToast(root.t("toast_link_copied"))
                             }
                         }
                         Button {
                             visible: root.ctxText.length > 0
-                            text: "复制链接文字"
+                            text: root.t("ctx_copy_link_text")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 host.copyText(root.ctxText)
                                 contextSheet.close()
-                                root.showToast("已复制文字")
+                                root.showToast(root.t("toast_text_copied"))
                             }
                         }
                         Button {
                             visible: root.ctxLink.length > 0
-                            text: "分享链接"
+                            text: root.t("ctx_share_link")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 contextSheet.close()
@@ -2177,7 +2259,7 @@ Page {
                                      || root.ctxMedia.indexOf("data:") === 0
                                      || root.ctxMedia === "__bb_big_media__"
                                      || root.ctxMedia === "__bb_big_data__"
-                            text: root.ctxMediaKind === "audio" ? "保存音频到下载" : "保存视频到下载"
+                            text: root.ctxMediaKind === "audio" ? root.t("ctx_save_audio") : root.t("ctx_save_video")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 contextSheet.close()
@@ -2186,7 +2268,7 @@ Page {
                         }
                         Button {
                             visible: root.isHttpUrl(root.ctxMedia)
-                            text: "用系统播放器打开"
+                            text: root.t("ctx_open_media_player")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 contextSheet.close()
@@ -2195,17 +2277,17 @@ Page {
                         }
                         Button {
                             visible: root.isHttpUrl(root.ctxMedia)
-                            text: "复制媒体地址"
+                            text: root.t("ctx_copy_media_addr")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 host.copyText(root.ctxMedia)
                                 contextSheet.close()
-                                root.showToast("已复制媒体地址")
+                                root.showToast(root.t("toast_media_copied"))
                             }
                         }
                         Label {
                             visible: root.ctxMedia.indexOf("blob:") === 0
-                            text: "该媒体为流媒体或临时地址，暂不支持直接下载"
+                            text: root.t("ctx_stream_unsupported")
                             multiline: true
                             topMargin: 6
                             bottomMargin: 10
@@ -2215,7 +2297,7 @@ Page {
                         }
                         Button {
                             visible: root.ctxImage.length > 0
-                            text: "保存图片到下载"
+                            text: root.t("ctx_save_image")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 contextSheet.close()
@@ -2224,18 +2306,18 @@ Page {
                         }
                         Button {
                             visible: root.isHttpUrl(root.ctxImage)
-                            text: "查看图片"
+                            text: root.t("ctx_view_image")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: root.openExternal(root.ctxImage)
                         }
                         Button {
                             visible: root.isHttpUrl(root.ctxImage)
-                            text: "复制图片地址"
+                            text: root.t("ctx_copy_image_addr")
                             horizontalAlignment: HorizontalAlignment.Fill
                             onClicked: {
                                 host.copyText(root.ctxImage)
                                 contextSheet.close()
-                                root.showToast("已复制图片地址")
+                                root.showToast(root.t("toast_image_copied"))
                             }
                         }
                     }
@@ -2248,9 +2330,31 @@ Page {
         engine.watch(surface)
         root.applySearch()
         root.reloadStartShortcuts()
+        i18n.languageChanged.connect(function () {
+            root.reloadStartShortcuts()
+            if (tabsSheet.opened)
+                root.reloadTabsModel()
+            if (downloadSheet.opened)
+                root.reloadDownloadsModel()
+            if (proxySheet.opened)
+                root.reloadProxyModel()
+            if (langSheet.opened)
+                root.reloadLangModel()
+        })
         engine.libraryChanged.connect(function () {
             root.applySearch()
             root.reloadStartShortcuts()
+        i18n.languageChanged.connect(function () {
+            root.reloadStartShortcuts()
+            if (tabsSheet.opened)
+                root.reloadTabsModel()
+            if (downloadSheet.opened)
+                root.reloadDownloadsModel()
+            if (proxySheet.opened)
+                root.reloadProxyModel()
+            if (langSheet.opened)
+                root.reloadLangModel()
+        })
             if (bookmarkSheet.opened)
                 root.reloadBookmarksModel()
             if (historySheet.opened)
@@ -2285,7 +2389,7 @@ Page {
             contextSheet.open()
         })
         engine.findResult.connect(function (found, count) {
-            findCountLabel.text = (found || count > 0) ? (count + " 处") : "无匹配"
+            findCountLabel.text = (found || count > 0) ? root.t1("find_count_fmt", count) : root.t("find_no_match")
         })
         engine.jsDialogRequested.connect(function (type, message, defaultPrompt) {
             if (root.dialogOpen) {
@@ -2299,7 +2403,7 @@ Page {
                 jsPromptDialog.show()
             } else {
                 jsAlertDialog.body = message
-                jsAlertDialog.cancelButton.label = (type === "confirm" || type === "beforeunload") ? "取消" : ""
+                jsAlertDialog.cancelButton.label = (type === "confirm" || type === "beforeunload") ? root.t("btn_cancel") : ""
                 jsAlertDialog.show()
             }
         })

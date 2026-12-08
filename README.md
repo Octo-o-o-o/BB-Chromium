@@ -1,10 +1,12 @@
 # BB-Chromium (`com.octoooo.bb10browser`)
 
+**中文** · [English](README.en.md) · [多语言贡献 / Translating](TRANSLATING.md)
+
 BlackBerry 10 上的极简 **Chromium 120** 浏览器，采用 Via 风格极简界面，面向 BlackBerry Classic (Q20) / Q10 / Z 系列深度适配物理键盘、光学触控板、标准多媒体解码与下载管理。由 **[OctoLab（千手实验室）](https://octoooo.com)** 开源维护。
 
 - **免编译下载**：
   - **GitHub Releases**：[Octo-o-o-o/BB-Chromium/releases](https://github.com/Octo-o-o-o/BB-Chromium/releases)
-  - **国内高速镜像（Cloudflare R2）**：当前仍是 [bb10-browser.bar (v2.0.0.6)](https://bb10-downloads.octoooo.com/bbtools/bb10-browser.bar)。2.2.0 build 4 请从 GitHub Releases 下载。
+  - **国内高速镜像（Cloudflare R2）**：当前仍是 [bb10-browser.bar (v2.0.0.6)](https://bb10-downloads.octoooo.com/bbtools/bb10-browser.bar)。2.2.0 build 5 请从 GitHub Releases 下载。
   - **安装方式**：可通过 Sachesi、Darcy's BlackBerry Tools、`blackberry-deploy` 直接安装，或放入已安装 **[OctoBBTools](https://github.com/Octo-o-o-o/OctoBBTools)** 手机的 `downloads` 目录由工具箱校验 SHA-256 后离线一键安装。
 - **许可协议**：[PolyForm Noncommercial License 1.0.0](LICENSE)（个人与非商业用途永久免费，商业用途须另行付费授权）
 

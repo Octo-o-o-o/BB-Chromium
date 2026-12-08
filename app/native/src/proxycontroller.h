@@ -26,6 +26,7 @@ struct StoredProxy {
 class QNetworkAccessManager;
 class QNetworkReply;
 class QTimer;
+class I18n;
 
 class ProxyController : public QObject, public ProxyLaunchHook {
     Q_OBJECT
@@ -39,11 +40,11 @@ class ProxyController : public QObject, public ProxyLaunchHook {
     Q_PROPERTY(int revision READ revision NOTIFY nodesChanged)
 
 public:
-    explicit ProxyController(Engine *engine, QObject *parent = 0);
+    explicit ProxyController(Engine *engine, I18n *i18n = 0, QObject *parent = 0);
     ~ProxyController();
 
     bool enabled() const { return m_enabled; }
-    QString statusText() const { return m_status; }
+    QString statusText() const;
     QString subscriptionUrl() const { return m_url; }
     QString menuLabel() const;
     QString mode() const { return m_mode; }
@@ -74,8 +75,10 @@ private slots:
     void sidecarFinished(int code, QProcess::ExitStatus status);
     void sidecarTimedOut();
     void stopSidecar();
+    void onLanguageChanged();
 
 private:
+    QString trStatus(const QString &code) const;
     QString dataDir() const;
     QString profilePath() const;
     QString runtimePath() const;
@@ -93,6 +96,7 @@ private:
     int selectedIndex() const;
 
     Engine *m_engine;
+    I18n *m_i18n;
     QNetworkAccessManager *m_net;
     QNetworkReply *m_reply;
     QTimer *m_refreshTimer;

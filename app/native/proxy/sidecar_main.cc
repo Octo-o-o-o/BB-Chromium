@@ -920,7 +920,7 @@ int selfTest() {
         return 1;
     int fd = listenLocal();
     if (fd < 0) {
-        fprintf(stderr, "本机端口 17890 被占用\n");
+        fprintf(stderr, "proxy_err_port_in_use\n");
         return 1;
     }
     close(fd);
@@ -938,21 +938,21 @@ int main(int argc, char** argv) {
         g_trace = true;
     } else if (argc == 3 && strcmp(argv[1], "--config") == 0) {
         if (!runtimePathAllowed(argv[2]))
-            die("配置路径无效");
+            die("proxy_err_bad_cfg_path");
         std::string json;
         if (!readFile(argv[2], &json))
-            die("配置无法读取");
+            die("proxy_err_cfg_unreadable");
         std::string error;
         if (!parseRuntimeJson(json, &g_node, &error))
             die(error.c_str());
         if (!resolveNode())
-            die("节点地址无效");
+            die("proxy_err_bad_server");
     } else {
-        die("参数无效");
+        die("proxy_err_bad_args");
     }
     int fd = listenLocal();
     if (fd < 0)
-        die("本机端口 17890 被占用");
+        die("proxy_err_port_in_use");
     fprintf(stdout, "READY\n");
     fflush(stdout);
     if (g_node.type == "anytls")

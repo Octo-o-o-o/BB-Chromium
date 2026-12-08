@@ -8,7 +8,7 @@ namespace {
 std::string lineMsg(int line, const char* what) {
     char number[16];
     std::sprintf(number, "%d", line);
-    return std::string("第 ") + number + " 行：" + what;
+    return std::string("proxy_err_line|") + number + "|" + what;
 }
 
 bool fail(YamlError* error, int line, const char* what) {
@@ -104,11 +104,11 @@ bool splitLines(const std::string& input, std::vector<Line>* out, YamlError* err
         while (indent < static_cast<int>(raw.size()) && raw[indent] == ' ')
             ++indent;
         if (indent < static_cast<int>(raw.size()) && raw[indent] == '\t')
-            return fail(error, number, "不支持 Tab 缩进");
+            return fail(error, number, "proxy_err_tab_indent");
         std::string body = raw.substr(static_cast<size_t>(indent));
         if (body == "---") {
             if (begun)
-                return fail(error, number, "订阅格式无法解析");
+                return fail(error, number, "proxy_err_parse");
         } else if (!body.empty()) {
             begun = true;
             Line line;
@@ -167,9 +167,9 @@ bool rejectConstructs(const std::string& text, int line, YamlError* error) {
         if (!tokenEdge(text, i))
             continue;
         if (c == '&' || c == '*')
-            return fail(error, line, "不支持 YAML 锚点");
+            return fail(error, line, "proxy_err_yaml_anchor");
         if (c == '<' && i + 1 < text.size() && text[i + 1] == '<')
-            return fail(error, line, "不支持 YAML 合并");
+            return fail(error, line, "proxy_err_yaml_merge");
     }
     return true;
 }
@@ -316,7 +316,7 @@ bool parseKeyed(Doc* doc, int keyIndent, const std::string& rest, int line, Yaml
         return true;
     }
     if (value[0] == '|' || value[0] == '>')
-        return fail(doc->error, line, "不支持字面块");
+        return fail(doc->error, line, "proxy_err_yaml_literal");
     if (value[0] == '{' || value[0] == '[') {
         std::string span = value;
         while (flowDepth(span) > 0 && doc->index < static_cast<int>(doc->lines->size())) {
@@ -328,7 +328,7 @@ bool parseKeyed(Doc* doc, int keyIndent, const std::string& rest, int line, Yaml
             ++doc->index;
         }
         if (flowDepth(span) != 0)
-            return fail(doc->error, line, "订阅格式无法解析");
+            return fail(doc->error, line, "proxy_err_parse");
         return parseFlow(span, line, out, doc->error);
     }
     *out = YamlValue();
@@ -345,12 +345,12 @@ bool parseMap(Doc* doc, int indent, YamlValue* out) {
         if (line.indent < indent)
             break;
         if (line.indent > indent || isDash(line.text))
-            return fail(doc->error, line.no, "订阅格式无法解析");
+            return fail(doc->error, line.no, "proxy_err_parse");
         if (!rejectConstructs(line.text, line.no, doc->error))
             return false;
         size_t colon = 0;
         if (!findColon(line.text, &colon))
-            return fail(doc->error, line.no, "订阅格式无法解析");
+            return fail(doc->error, line.no, "proxy_err_parse");
         std::string key = unquote(line.text.substr(0, colon));
         std::string rest = line.text.substr(colon + 1);
         int number = line.no;
@@ -393,7 +393,7 @@ bool parseSeq(Doc* doc, int dashIndent, YamlValue* out) {
             if (!parseKeyed(doc, keyIndent, rest, number, &item))
                 return false;
         } else if (rest[0] == '|' || rest[0] == '>') {
-            return fail(doc->error, number, "不支持字面块");
+            return fail(doc->error, number, "proxy_err_yaml_literal");
         } else if (findColon(rest, &colon)) {
             item.type = YamlValue::kMap;
             bool first = true;
@@ -415,7 +415,7 @@ bool parseSeq(Doc* doc, int dashIndent, YamlValue* out) {
                         return false;
                     size_t keyColon = 0;
                     if (!findColon(next.text, &keyColon))
-                        return fail(doc->error, next.no, "订阅格式无法解析");
+                        return fail(doc->error, next.no, "proxy_err_parse");
                     key = unquote(next.text.substr(0, keyColon));
                     value = next.text.substr(keyColon + 1);
                     keyLine = next.no;
@@ -436,10 +436,10 @@ bool parseSeq(Doc* doc, int dashIndent, YamlValue* out) {
 
 bool parseNode(Doc* doc, int minIndent, YamlValue* out) {
     if (doc->index >= static_cast<int>(doc->lines->size()))
-        return fail(doc->error, 0, "订阅格式无法解析");
+        return fail(doc->error, 0, "proxy_err_parse");
     const Line& line = (*doc->lines)[doc->index];
     if (line.indent < minIndent)
-        return fail(doc->error, line.no, "订阅格式无法解析");
+        return fail(doc->error, line.no, "proxy_err_parse");
     if (isDash(line.text))
         return parseSeq(doc, line.indent, out);
     return parseMap(doc, line.indent, out);
@@ -480,10 +480,10 @@ bool parseTop(Doc* doc, YamlValue* out) {
         if (line.indent < indent)
             break;
         if (line.indent > indent || isDash(line.text))
-            return fail(doc->error, line.no, "订阅格式无法解析");
+            return fail(doc->error, line.no, "proxy_err_parse");
         size_t colon = 0;
         if (!findColon(line.text, &colon))
-            return fail(doc->error, line.no, "订阅格式无法解析");
+            return fail(doc->error, line.no, "proxy_err_parse");
         std::string key = unquote(line.text.substr(0, colon));
         std::string rest = line.text.substr(colon + 1);
         int number = line.no;
@@ -530,7 +530,7 @@ bool parseQuoted(Flow* flow, YamlValue* out) {
         if (quote == '"') {
             if (c == '\\') {
                 if (flow->index >= flow->text.size())
-                    return fail(flow->error, flow->line, "订阅格式无法解析");
+                    return fail(flow->error, flow->line, "proxy_err_parse");
                 char n = flow->text[flow->index++];
                 if (n == 'n')
                     value.push_back('\n');
@@ -559,7 +559,7 @@ bool parseQuoted(Flow* flow, YamlValue* out) {
         }
         value.push_back(c);
     }
-    return fail(flow->error, flow->line, "订阅格式无法解析");
+    return fail(flow->error, flow->line, "proxy_err_parse");
 }
 
 bool parsePlain(Flow* flow, const std::string& stop, YamlValue* out) {
@@ -575,7 +575,7 @@ bool parsePlain(Flow* flow, const std::string& stop, YamlValue* out) {
 bool parseFlowValue(Flow* flow, YamlValue* out) {
     skipFlowSpace(flow);
     if (flow->index >= flow->text.size())
-        return fail(flow->error, flow->line, "订阅格式无法解析");
+        return fail(flow->error, flow->line, "proxy_err_parse");
     char c = flow->text[flow->index];
     if (c == '"' || c == '\'')
         return parseQuoted(flow, out);
@@ -622,7 +622,7 @@ bool parseFlowValue(Flow* flow, YamlValue* out) {
                 }
             }
         }
-        return fail(flow->error, flow->line, "订阅格式无法解析");
+        return fail(flow->error, flow->line, "proxy_err_parse");
     }
     return parsePlain(flow, ",}]", out);
 }
@@ -649,7 +649,7 @@ bool parseFlowMap(Flow* flow, YamlValue* out) {
         }
         skipFlowSpace(flow);
         if (flow->index >= flow->text.size() || flow->text[flow->index] != ':')
-            return fail(flow->error, flow->line, "订阅格式无法解析");
+            return fail(flow->error, flow->line, "proxy_err_parse");
         ++flow->index;
         YamlValue value;
         if (!parseFlowValue(flow, &value))
@@ -664,9 +664,9 @@ bool parseFlowMap(Flow* flow, YamlValue* out) {
             ++flow->index;
             return true;
         }
-        return fail(flow->error, flow->line, "订阅格式无法解析");
+        return fail(flow->error, flow->line, "proxy_err_parse");
     }
-    return fail(flow->error, flow->line, "订阅格式无法解析");
+    return fail(flow->error, flow->line, "proxy_err_parse");
 }
 
 bool parseFlowList(Flow* flow, YamlValue* out) {
@@ -692,9 +692,9 @@ bool parseFlowList(Flow* flow, YamlValue* out) {
             ++flow->index;
             return true;
         }
-        return fail(flow->error, flow->line, "订阅格式无法解析");
+        return fail(flow->error, flow->line, "proxy_err_parse");
     }
-    return fail(flow->error, flow->line, "订阅格式无法解析");
+    return fail(flow->error, flow->line, "proxy_err_parse");
 }
 
 bool parseFlow(const std::string& text, int line, YamlValue* out, YamlError* error) {
@@ -703,19 +703,19 @@ bool parseFlow(const std::string& text, int line, YamlValue* out, YamlError* err
     Flow flow(text, line, error);
     skipFlowSpace(&flow);
     if (flow.index >= text.size())
-        return fail(error, line, "订阅格式无法解析");
+        return fail(error, line, "proxy_err_parse");
     bool ok = false;
     if (text[flow.index] == '{')
         ok = parseFlowMap(&flow, out);
     else if (text[flow.index] == '[')
         ok = parseFlowList(&flow, out);
     else
-        return fail(error, line, "订阅格式无法解析");
+        return fail(error, line, "proxy_err_parse");
     if (!ok)
         return false;
     skipFlowSpace(&flow);
     if (flow.index != text.size())
-        return fail(error, line, "订阅格式无法解析");
+        return fail(error, line, "proxy_err_parse");
     return true;
 }
 

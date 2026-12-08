@@ -1,5 +1,6 @@
 #include "proxycontroller.h"
 
+#include "i18n.h"
 #include "netcheck.h"
 #include "subscription.h"
 
@@ -61,27 +62,38 @@ QString jsonEscape(const QString &text) {
     return out;
 }
 
+bool isAllDigits(const std::string &s) {
+    if (s.empty())
+        return false;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] < '0' || s[i] > '9')
+            return false;
+    }
+    return true;
+}
+
 bool allowedStatus(const std::string &message) {
     if (message.empty())
         return false;
     static const char *exact[] = {
-        "没有节点", "节点过多", "这是分享链接列表，不是 Clash YAML",
-        "订阅格式无法解析", "节点名称重复", "节点缺少名称",
-        "不支持 YAML 锚点", "不支持 YAML 合并", "不支持字面块", "不支持 Tab 缩进",
+        "proxy_err_no_nodes", "proxy_err_too_many_nodes", "proxy_err_share_list",
+        "proxy_err_parse", "proxy_err_dup_name", "proxy_err_missing_name",
+        "proxy_err_yaml_anchor", "proxy_err_yaml_merge", "proxy_err_yaml_literal", "proxy_err_tab_indent",
         0
     };
     for (int i = 0; exact[i]; ++i) {
         if (message == exact[i])
             return true;
-        std::string prefix = "：";
-        // line-numbered form is checked below
-        (void)prefix;
     }
-    std::string mark = "\xe8\xa1\x8c\xef\xbc\x9a";
-    size_t at = message.find(mark);
-    if (at == std::string::npos)
+    const std::string prefix("proxy_err_line|");
+    if (message.compare(0, prefix.size(), prefix) != 0)
         return false;
-    std::string tail = message.substr(at + mark.size());
+    size_t bar = message.find('|', prefix.size());
+    if (bar == std::string::npos)
+        return false;
+    if (!isAllDigits(message.substr(prefix.size(), bar - prefix.size())))
+        return false;
+    std::string tail = message.substr(bar + 1);
     for (int i = 3; exact[i]; ++i) {
         if (tail == exact[i])
             return true;
@@ -91,8 +103,8 @@ bool allowedStatus(const std::string &message) {
 
 QString safeParseStatus(const std::string &message) {
     if (allowedStatus(message))
-        return QString::fromUtf8(message.c_str());
-    return QString::fromUtf8("解析失败");
+        return QString::fromLatin1(message.c_str());
+    return QString::fromLatin1("proxy_status_parse_failed");
 }
 
 bool badHost(const QString &host) {
@@ -102,15 +114,16 @@ bool badHost(const QString &host) {
 
 }  // namespace
 
-ProxyController::ProxyController(Engine *engine, QObject *parent)
+ProxyController::ProxyController(Engine *engine, I18n *i18n, QObject *parent)
     : QObject(parent),
       m_engine(engine),
+      m_i18n(i18n),
       m_net(new QNetworkAccessManager(this)),
       m_reply(0),
       m_refreshTimer(new QTimer(this)),
       m_proc(0),
       m_startTimer(new QTimer(this)),
-      m_status(QString::fromUtf8("代理关闭")),
+      m_status(QString::fromLatin1("proxy_status_off")),
       m_enabled(false),
       m_ready(false),
       m_starting(false),
@@ -134,11 +147,13 @@ ProxyController::ProxyController(Engine *engine, QObject *parent)
     if (tunnelWanted())
         startSidecar();
     else if (!m_enabled)
-        setStatus(QString::fromUtf8("代理关闭"));
+        setStatus(QString::fromLatin1("proxy_status_off"));
     else if (m_mode == QLatin1String("direct"))
-        setStatus(QString::fromUtf8("当前为直连"));
+        setStatus(QString::fromLatin1("proxy_status_direct"));
     else
-        setStatus(QString::fromUtf8("未选择节点，当前直连"));
+        setStatus(QString::fromLatin1("proxy_status_no_node_direct"));
+    if (m_i18n)
+        connect(m_i18n, SIGNAL(languageChanged()), this, SLOT(onLanguageChanged()));
 }
 
 ProxyController::~ProxyController() {
@@ -182,16 +197,16 @@ void ProxyController::applyRouting() {
             m_engine->relaunchForNetwork();
         }
         if (!m_enabled)
-            setStatus(QString::fromUtf8("代理关闭"));
+            setStatus(QString::fromLatin1("proxy_status_off"));
         else if (m_mode == QLatin1String("direct"))
-            setStatus(QString::fromUtf8("当前为直连"));
+            setStatus(QString::fromLatin1("proxy_status_direct"));
         else
-            setStatus(QString::fromUtf8("未选择节点，当前直连"));
+            setStatus(QString::fromLatin1("proxy_status_no_node_direct"));
         return;
     }
     if (m_ready) {
-        setStatus(m_mode == QLatin1String("global") ? QString::fromUtf8("全局模式")
-                                                    : QString::fromUtf8("规则模式"));
+        setStatus(m_mode == QLatin1String("global") ? QString::fromLatin1("proxy_status_mode_global")
+                                                    : QString::fromLatin1("proxy_status_mode_rule"));
         if (!m_browserHooked && m_engine) {
             m_browserHooked = true;
             m_engine->proxyBecameReady();
@@ -210,20 +225,43 @@ QString ProxyController::proxyRulesPath() const {
     return rulesPath();
 }
 
+QString ProxyController::trStatus(const QString &code) const {
+    if (!m_i18n || code.isEmpty())
+        return code;
+    if (code.startsWith(QLatin1String("proxy_err_line|"))) {
+        const QStringList parts = code.split(QLatin1Char('|'));
+        if (parts.size() == 3)
+            return m_i18n->tr2(QLatin1String("proxy_err_line"), parts.at(1), m_i18n->tr(parts.at(2)));
+    }
+    if (m_i18n->hasKey(code))
+        return m_i18n->tr(code);
+    return code;
+}
+
+void ProxyController::onLanguageChanged() {
+    emit stateChanged();
+    emit nodesChanged();
+}
+
+QString ProxyController::statusText() const {
+    return trStatus(m_status);
+}
+
 QString ProxyController::menuLabel() const {
     if (!m_enabled)
-        return QString::fromUtf8("代理：关");
+        return trStatus(QString::fromLatin1("proxy_menu_off"));
     if (m_mode == QLatin1String("direct"))
-        return QString::fromUtf8("代理：直连");
+        return trStatus(QString::fromLatin1("proxy_menu_direct"));
     if (m_ready) {
         int index = selectedIndex();
-        QString prefix = m_mode == QLatin1String("global")
-                             ? QString::fromUtf8("代理：全局 ")
-                             : QString::fromUtf8("代理：规则 ");
-        if (index >= 0)
-            return prefix + m_nodes.at(index).name;
+        if (index >= 0) {
+            const QString key = (m_mode == QLatin1String("global"))
+                ? QString::fromLatin1("proxy_menu_global")
+                : QString::fromLatin1("proxy_menu_rule");
+            return m_i18n ? m_i18n->tr1(key, m_nodes.at(index).name) : m_nodes.at(index).name;
+        }
     }
-    return QString::fromUtf8("代理：未连接");
+    return trStatus(QString::fromLatin1("proxy_menu_disconnected"));
 }
 
 QVariantList ProxyController::nodes() const {
@@ -236,7 +274,7 @@ QVariantList ProxyController::nodes() const {
         row.insert(QString::fromLatin1("server"), node.server);
         row.insert(QString::fromLatin1("port"), node.port);
         row.insert(QString::fromLatin1("supported"), node.supported);
-        row.insert(QString::fromLatin1("reason"), node.reason);
+        row.insert(QString::fromLatin1("reason"), trStatus(node.reason));
         row.insert(QString::fromLatin1("selected"), node.name == m_selected);
         list.append(row);
     }
@@ -365,7 +403,7 @@ void ProxyController::refresh() {
     QString scheme = url.scheme().toLower();
     if (!url.isValid() || url.host().isEmpty() || (scheme != QLatin1String("http") && scheme != QLatin1String("https")) ||
         !url.userName().isEmpty() || !url.password().isEmpty() || badHost(url.host())) {
-        setStatus(QString::fromUtf8("地址无效"));
+        setStatus(QString::fromLatin1("proxy_status_bad_url"));
         return;
     }
     QNetworkRequest request(url);
@@ -373,7 +411,7 @@ void ProxyController::refresh() {
     m_reply = m_net->get(request);
     connect(m_reply, SIGNAL(finished()), this, SLOT(replyFinished()));
     m_refreshTimer->start();
-    setStatus(QString::fromUtf8("正在更新"));
+    setStatus(QString::fromLatin1("proxy_status_updating"));
 }
 
 void ProxyController::refreshTimedOut() {
@@ -394,7 +432,7 @@ void ProxyController::replyFinished() {
     QByteArray body;
     if (announced > 2 * 1024 * 1024) {
         reply->deleteLater();
-        setStatus(QString::fromUtf8("正文过大"));
+        setStatus(QString::fromLatin1("proxy_status_body_too_large"));
         return;
     }
     while (body.size() <= 2 * 1024 * 1024) {
@@ -405,23 +443,23 @@ void ProxyController::replyFinished() {
     }
     reply->deleteLater();
     if (body.size() > 2 * 1024 * 1024) {
-        setStatus(QString::fromUtf8("正文过大"));
+        setStatus(QString::fromLatin1("proxy_status_body_too_large"));
         return;
     }
     if (status >= 300) {
-        setStatus(QString::fromUtf8("HTTP 非 2xx"));
+        setStatus(QString::fromLatin1("proxy_status_http_error"));
         return;
     }
     if (err == QNetworkReply::SslHandshakeFailedError) {
-        setStatus(QString::fromUtf8("证书失败"));
+        setStatus(QString::fromLatin1("proxy_status_ssl_error"));
         return;
     }
     if (err != QNetworkReply::NoError) {
-        setStatus(QString::fromUtf8("超时"));
+        setStatus(QString::fromLatin1("proxy_status_timeout"));
         return;
     }
     if (body.size() > 2 * 1024 * 1024) {
-        setStatus(QString::fromUtf8("正文过大"));
+        setStatus(QString::fromLatin1("proxy_status_body_too_large"));
         return;
     }
     Subscription sub;
@@ -467,7 +505,7 @@ void ProxyController::replyFinished() {
             m_enabled = false;
             m_browserHooked = false;
             stopSidecar();
-            setStatus(QString::fromUtf8("原来的节点不在订阅里"));
+            setStatus(QString::fromLatin1("proxy_status_prev_node_missing"));
             saveProfile();
             if (m_engine && m_engine->processRunning())
                 m_engine->relaunchForNetwork();
@@ -479,7 +517,7 @@ void ProxyController::replyFinished() {
         }
     }
     saveProfile();
-    setStatus(QString::fromUtf8("已更新"));
+    setStatus(QString::fromLatin1("proxy_status_updated"));
     ++m_revision;
     emit nodesChanged();
     if (tunnelWanted()) {
@@ -530,7 +568,7 @@ void ProxyController::setRulesText(const QString &text) {
     m_rulesCustom = true;
     writeRulesFile();
     saveProfile();
-    setStatus(QString::fromUtf8("规则已保存"));
+    setStatus(QString::fromLatin1("proxy_status_rules_saved"));
 }
 
 void ProxyController::resetSubscriptionRules() {
@@ -540,7 +578,7 @@ void ProxyController::resetSubscriptionRules() {
     saveProfile();
     ++m_revision;
     emit stateChanged();
-    setStatus(QString::fromUtf8("已恢复订阅规则"));
+    setStatus(QString::fromLatin1("proxy_status_rules_restored"));
 }
 
 bool ProxyController::acquire(QStringList *extraArgs, QString *error) {
@@ -561,12 +599,12 @@ void ProxyController::startSidecar() {
     if (m_starting || m_ready)
         return;
     if (!writeRuntime()) {
-        failStart(QString::fromUtf8("没有可连接节点"));
+        failStart(QString::fromLatin1("proxy_status_no_connectable_node"));
         return;
     }
     QString program = QCoreApplication::applicationDirPath() + QString::fromLatin1("/bb10proxy");
     if (!QFile::exists(program)) {
-        failStart(QString::fromUtf8("代理进程退出"));
+        failStart(QString::fromLatin1("proxy_status_proc_exited"));
         return;
     }
     m_proc = new QProcess(this);
@@ -582,7 +620,7 @@ void ProxyController::startSidecar() {
     m_stopRequested = false;
     m_proc->start(program, args);
     m_startTimer->start();
-    setStatus(QString::fromUtf8("正在连接"));
+    setStatus(QString::fromLatin1("proxy_status_connecting"));
 }
 
 void ProxyController::failStart(const QString &text) {
@@ -609,8 +647,8 @@ void ProxyController::markReady() {
     m_starting = false;
     m_startTimer->stop();
     writeRulesFile();
-    setStatus(m_mode == QLatin1String("global") ? QString::fromUtf8("全局模式")
-                                                : QString::fromUtf8("规则模式"));
+    setStatus(m_mode == QLatin1String("global") ? QString::fromLatin1("proxy_status_mode_global")
+                                                : QString::fromLatin1("proxy_status_mode_rule"));
     if (!already && m_engine) {
         m_browserHooked = true;
         m_engine->proxyBecameReady();
@@ -633,9 +671,9 @@ void ProxyController::sidecarTimedOut() {
         m_stderr += m_proc->readAllStandardError();
     QString line = QString::fromUtf8(m_stderr).trimmed();
     stopSidecar();
-    failStart(line == QString::fromUtf8("本机端口 17890 被占用")
-                  ? QString::fromUtf8("端口被占用")
-                  : QString::fromUtf8("代理进程退出"));
+    failStart(line == QLatin1String("proxy_err_port_in_use")
+                  ? QString::fromLatin1("proxy_status_port_in_use")
+                  : QString::fromLatin1("proxy_status_proc_exited"));
 }
 
 void ProxyController::sidecarFinished(int code, QProcess::ExitStatus status) {
@@ -657,22 +695,23 @@ void ProxyController::sidecarFinished(int code, QProcess::ExitStatus status) {
         return;
     if (!wasReady) {
         static const char *known[] = {
-            "本机端口 17890 被占用", "节点地址无效", "监听地址无效", "监听端口无效",
-            "配置路径无效", "配置无法读取", "暂不支持这种加密", "缺少密码", "参数无效", 0
+            "proxy_err_port_in_use", "proxy_err_bad_server", "proxy_err_bad_listen", "proxy_err_bad_port",
+            "proxy_err_bad_cfg_path", "proxy_err_cfg_unreadable", "proxy_reason_cipher", "proxy_err_no_pass",
+            "proxy_err_cert", "proxy_reason_protocol", "proxy_err_bad_args", 0
         };
-        QString shown = QString::fromUtf8("代理进程退出");
+        QString shown = QString::fromLatin1("proxy_status_proc_exited");
         for (int i = 0; known[i]; ++i) {
-            if (line == QString::fromUtf8(known[i]))
+            if (line == QLatin1String(known[i]))
                 shown = line;
         }
-        if (shown == QString::fromUtf8("本机端口 17890 被占用"))
-            shown = QString::fromUtf8("端口被占用");
+        if (shown == QLatin1String("proxy_err_port_in_use"))
+            shown = QString::fromLatin1("proxy_status_port_in_use");
         failStart(shown);
         return;
     }
     m_sessionDirect = true;
     m_browserHooked = false;
-    setStatus(QString::fromUtf8("代理进程已退出，已改回直连"));
+    setStatus(QString::fromLatin1("proxy_status_exited_fallback_direct"));
     if (m_engine && m_engine->processRunning())
         m_engine->relaunchForNetwork();
 }

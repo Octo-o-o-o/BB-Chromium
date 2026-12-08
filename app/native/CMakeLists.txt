@@ -4,7 +4,7 @@ project(bb10_browser LANGUAGES CXX)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/arm/o.le-v7-g")
 
 include(BB10Qt4)
-qt4_wrap_cpp(MOC_SOURCES src/host.h src/devtools.h src/engine.h src/proxycontroller.h src/keyboardinset.h)
+qt4_wrap_cpp(MOC_SOURCES src/host.h src/devtools.h src/engine.h src/proxycontroller.h src/keyboardinset.h src/i18n.h)
 set(PROXY_SOURCES
     proxy/yaml_subset.cc
     proxy/subscription.cc
@@ -14,7 +14,7 @@ set(PROXY_SOURCES
     proxy/netcheck.cc)
 add_executable(bb10browser
     src/main.cpp src/host.cpp src/devtools.cpp src/engine.cpp src/proxycontroller.cpp
-    src/keyboardinset.cpp
+    src/keyboardinset.cpp src/i18n.cpp
     ${PROXY_SOURCES} ${MOC_SOURCES})
 target_include_directories(bb10browser PRIVATE src proxy)
 target_link_libraries(bb10browser PRIVATE

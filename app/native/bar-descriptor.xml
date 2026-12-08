@@ -1,9 +1,12 @@
 <?xml version="1.0" encoding="utf-8" standalone="no"?>
 <qnx xmlns="http://www.qnx.com/schemas/application/1.0">
     <id>com.octoooo.bb10browser</id>
-    <name>BB-Chromium</name>
+    <name>BB-Chromium
+        <text xml:lang="en">BB-Chromium</text>
+        <text xml:lang="zh">BB-Chromium 浏览器</text>
+    </name>
     <versionNumber>2.2.0</versionNumber>
-    <buildId>4</buildId>
+    <buildId>5</buildId>
     <description>BB-Chromium by OctoLab (octoooo.com): a lightweight Chromium 120 browser for BlackBerry 10, with Clash subscription, Shadowsocks, and AnyTLS for this browser only.</description>
     <author>OctoLab (octoooo.com)</author>
     <authorId>gYAOctooooBB10Brwsr20261202</authorId>

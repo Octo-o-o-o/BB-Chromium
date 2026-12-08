@@ -597,7 +597,7 @@
                     if (c.toBlob) {
                         c.toBlob(function (b) {
                             if (!b) {
-                                report({ t: "note", text: "无法导出临时图片" });
+                                report({ t: "note", code: "page_note_temp_img_export", text: "Cannot export temporary image" });
                                 return;
                             }
                             var tmp = URL.createObjectURL(b);
@@ -625,12 +625,12 @@
                 detachedDownload(blobUrl, name);
             }).catch(function () {
                 if (!rescueBlobImage(blobUrl, suggestedName)) {
-                    report({ t: "note", text: "流媒体或已失效的临时资源暂不支持直接保存" });
+                    report({ t: "note", code: "page_note_stream_unsupported", text: "Streaming or expired temporary media cannot be saved directly" });
                 }
             });
         } catch (e) {
             if (!rescueBlobImage(blobUrl, suggestedName)) {
-                report({ t: "note", text: "流媒体或已失效的临时资源暂不支持直接保存" });
+                report({ t: "note", code: "page_note_stream_unsupported", text: "Streaming or expired temporary media cannot be saved directly" });
             }
         }
     }
@@ -692,7 +692,7 @@
             var isBigMedia = (url === "__bb_big_media__");
             var actual = isBigImg ? pendingBigData : (isBigMedia ? pendingBigMedia : url);
             if (!actual) {
-                report({ t: "note", text: "内嵌数据已失效，请重新长按保存" });
+                report({ t: "note", code: "page_note_embed_expired", text: "Embedded data expired; long-press to save again" });
                 return false;
             }
             var name = suggestedName || "";
